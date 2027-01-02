@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import Daily, { DailyMediaView } from '@daily-co/react-native-daily-js';
 import { supabase } from '../lib/supabase';
+import { functionError } from '../lib/functions';
 import { useAuth } from '../context/AuthContext';
 import { useApp } from '../context/AppContext';
 import { theme as T } from '../theme';
@@ -72,7 +73,7 @@ export default function LiveRoomScreen() {
         const { data, error: fnError } = await supabase.functions.invoke('daily-token', {
           body: { title, mode, room }
         });
-        if (fnError) throw fnError;
+        if (fnError) throw new Error(await functionError(fnError, 'Could not get a room token.'));
         if (!data?.url || !data?.token) throw new Error(data?.detail || 'No room token returned');
         await call.join({ url: data.url, token: data.token });
       } catch (e) {

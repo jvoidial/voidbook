@@ -241,6 +241,28 @@ sent `businesses.paid: true` and nothing checked it, the same class of bug as
 `business_listing` row exists for that owner, so the flag means "a payment was
 verified" instead of "the client said so".
 
+## What the live project needs, and how it fails when it is missing
+
+Edge functions report a missing secret instead of failing obscurely: they answer
+`500 { error: "server_misconfigured", detail: "<NAME> not set" }`, and
+`mobile/src/lib/functions.js` lifts `detail` out of a FunctionsHttpError so the
+screen can say "DAILY_API_KEY not set" rather than "non-2xx status code".
+
+| secret | without it |
+| --- | --- |
+| `STRIPE_SECRET_KEY` | `create-payment-intent` answers 502 `stripe_request_failed`; no purchase can start |
+| `STRIPE_WEBHOOK_SECRET` | `stripe-webhook` answers 500 misconfigured; a charge whose client-side confirm never ran grants nothing |
+| `DAILY_API_KEY` | `daily-token` answers 500 misconfigured; no live stream can start |
+
+The Stripe key expires. A key that worked at deploy time can answer
+`Expired API Key provided` months later, and the app reads that as a failed
+purchase — so `curl` the balance endpoint before blaming the client.
+
+The webhook endpoint in Stripe must point at
+`https://<ref>.supabase.co/functions/v1/stripe-webhook` and subscribe to
+`payment_intent.succeeded` only. An endpoint subscribing to every event works,
+but it delivers hundreds of event types to a function that handles one.
+
 ## Production setup
 
 `finalize-production.sh` is the operator script. It takes every value from the
