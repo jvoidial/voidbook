@@ -1,9 +1,19 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import * as Linking from 'expo-linking';
-import { supabase } from '../lib/supabase';
+import { supabase, backendConfigured } from '../lib/supabase';
 
 const Ctx = createContext(null);
 export const useAuth = () => useContext(Ctx);
+
+// Called before every auth request. Without the env the client points at a
+// placeholder host, so the SDK's own error ("Network request failed") hides the
+// real cause: the build has no backend at all.
+function assertConfigured() {
+  if (backendConfigured) return;
+  const message = 'This build has no backend configured. '
+    + 'Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY and rebuild.';
+  throw new Error(message);
+}
 
 // Where Supabase should send the user after they tap the confirmation email.
 // Must match the `sqawk` scheme in app.json and the Redirect URLs allow-list
@@ -97,6 +107,7 @@ export function AuthProvider({ children }) {
       },
       signUp: async ({ email, password, name, handle }) => {
         setError(null);
+        assertConfigured();
         // Mirror the DB constraint (^[a-z0-9_]{3,30}$) so the signup trigger
         // never has to fall back to a generated handle.
         const cleanHandle = (handle || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 30);
@@ -113,6 +124,7 @@ export function AuthProvider({ children }) {
       },
       signIn: async ({ email, password }) => {
         setError(null);
+        assertConfigured();
         const { data, error } = await supabase.auth.signInWithPassword({
           email: email.trim().toLowerCase(),
           password

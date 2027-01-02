@@ -1,14 +1,19 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { useApp } from '../context/AppContext';
 import BlueCheck from './BlueCheck';
+import ReportSheet from './ReportSheet';
+import EditPostModal from './EditPostModal';
+import RichText from './RichText';
 import { theme as T } from '../theme';
 
 export default function PostCard({ post, user }) {
   const nav = useNavigation();
+  const [reporting, setReporting] = useState(false);
+  const [editing, setEditing] = useState(false);
   const { user: me } = useAuth();
   const { state, likePost, sharePost, toggleBookmark, deletePost } = useApp();
   // Prefer the joined profile row, but fall back to the author embedded in the
@@ -20,6 +25,7 @@ export default function PostCard({ post, user }) {
   const timeLabel = mins < 1 ? 'now' : mins < 60 ? `${mins}m` : mins < 1440 ? `${Math.floor(mins/60)}h` : `${Math.floor(mins/1440)}d`;
   const bookmarked = (state.bookmarks || []).includes(post.id);
   const liked = (state.myLikes || []).includes(post.id);
+  const echoed = (state.myReposts || []).includes(post.id);
   const isMine = me?.id === post.userId;
 
   // These actions now reject on failure (AppContext rolls back and throws), so
@@ -29,29 +35,31 @@ export default function PostCard({ post, user }) {
   const run = (fn, title) => Promise.resolve().then(fn).catch(e =>
     Alert.alert(title, e?.message || 'Please check your connection.'));
 
+  // Report is only offered for someone else's post: `report_content()` rejects
+  // reporting yourself, so showing it on your own post could only produce an
+  // error, and the delete path sits in the same slot.
   const openMenu = () => Alert.alert('Post options', '', [
-    { text: 'Share', onPress: () => run(() => sharePost(post.id), 'Could not share') },
-    { text: isMine ? 'Delete' : 'Report', style: 'destructive',
-      onPress: () => isMine
-        ? Alert.alert('Delete post?', 'This cannot be undone.', [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Delete', style: 'destructive', onPress: () => run(() => deletePost(post.id), 'Could not delete post') }
-          ])
-        : Alert.alert('Reporting unavailable', 'In-app reporting is not enabled yet.') },
-    { text: 'Cancel', style: 'cancel' }
+    {
+      text: echoed ? 'Undo echo' : 'Echo',
+      onPress: () => run(() => sharePost(post.id), 'Could not echo'),
+    },
+    ...(isMine ? [{ text: 'Edit', onPress: () => setEditing(true) }] : []),
+    isMine
+      ? { text: 'Delete', style: 'destructive', onPress: () => Alert.alert('Delete post?', 'This cannot be undone.', [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Delete', style: 'destructive', onPress: () => run(() => deletePost(post.id), 'Could not delete post') },
+        ]) }
+      : { text: 'Report', style: 'destructive', onPress: () => setReporting(true) },
+    { text: 'Cancel', style: 'cancel' },
   ]);
 
-  const renderContent = (c) => (c || '').split(/(\s+)/).map((part, i) => {
-    if (part.startsWith('#') || part.startsWith('@')) return <Text key={i} style={{ color: T.link }}>{part}</Text>;
-    return part;
-  });
-
   return (
+    <>
     <TouchableOpacity activeOpacity={0.9} onPress={() => nav.push('PostDetail', { postId: post.id })} style={S.card}>
       <TouchableOpacity onPress={() => nav.push('UserProfile', { userId: post.userId })}>
         <View style={S.av}>
-          {user?.avatar_url
-            ? <Image source={{ uri: user.avatar_url }} style={S.avImg} />
+          {author?.avatar_url
+            ? <Image source={{ uri: author.avatar_url }} style={S.avImg} />
             : <Text style={S.avT}>{displayName[0]?.toUpperCase()}</Text>}
         </View>
       </TouchableOpacity>
@@ -68,7 +76,10 @@ export default function PostCard({ post, user }) {
           </TouchableOpacity>
         </View>
 
-        {!!post.content && <Text style={S.ct}>{renderContent(post.content)}</Text>}
+        {!!post.content && (
+          <RichText style={S.ct} linkStyle={S.link}>{post.content}</RichText>
+        )}
+        {!!post.edited_at && <Text style={S.edited}>edited</Text>}
 
         {post.media_url && post.media_type === 'image' && (
           <Image source={{ uri: post.media_url }} style={S.media} resizeMode="cover" />
@@ -79,17 +90,13 @@ export default function PostCard({ post, user }) {
             <Ionicons name="chatbubble-outline" size={18} color={T.muted} />
             <Text style={S.bt}>{(post.comments||[]).length}</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={S.b} onPress={() => run(() => sharePost(post.id), 'Could not share')}>
-            <Ionicons name="repeat-outline" size={20} color={T.muted} />
-            <Text style={S.bt}>{post.shares || 0}</Text>
+          <TouchableOpacity style={S.b} onPress={() => run(() => sharePost(post.id), 'Could not echo')}>
+            <Ionicons name="repeat-outline" size={20} color={echoed ? T.link : T.muted} />
+            <Text style={[S.bt, echoed && { color: T.link }]}>{post.shares || 0}</Text>
           </TouchableOpacity>
           <TouchableOpacity style={S.b} onPress={() => run(() => likePost(post.id), 'Could not like')}>
             <Ionicons name={liked ? 'heart' : 'heart-outline'} size={18} color={liked ? T.danger : T.muted} />
             <Text style={[S.bt, liked && { color: T.danger }]}>{post.likes || 0}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={S.b} onPress={() => nav.push('PostDetail', { postId: post.id })}>
-            <Ionicons name="stats-chart-outline" size={18} color={T.muted} />
-            <Text style={S.bt}>{post.views || 0}</Text>
           </TouchableOpacity>
           <TouchableOpacity style={S.b} onPress={() => run(() => toggleBookmark(post.id), 'Could not save')}>
             <Ionicons name={bookmarked ? "bookmark" : "bookmark-outline"} size={18} color={bookmarked ? T.link : T.muted} />
@@ -97,6 +104,15 @@ export default function PostCard({ post, user }) {
         </View>
       </View>
     </TouchableOpacity>
+
+    <ReportSheet
+      visible={reporting}
+      onClose={() => setReporting(false)}
+      targetKind="post"
+      targetId={post.id}
+    />
+    <EditPostModal post={post} visible={editing} onClose={() => setEditing(false)} />
+    </>
   );
 }
 
@@ -110,6 +126,8 @@ const S = StyleSheet.create({
   nm: { color: T.text, fontWeight: '700', fontSize: 15 },
   hd: { color: T.muted, fontSize: 15 },
   ct: { color: T.text, fontSize: 15, lineHeight: 20, marginTop: 2, marginBottom: 8 },
+  link: { color: T.link, fontWeight: '600' },
+  edited: { color: T.muted, fontSize: 11, marginTop: -6, marginBottom: 8 },
   media: { width: '100%', height: 200, borderRadius: 16, marginTop: 4, marginBottom: 8, borderWidth: 1, borderColor: T.border },
   bar: { flexDirection: 'row', justifyContent: 'space-between', paddingRight: 32, marginTop: 4 },
   b: { flexDirection: 'row', alignItems: 'center', gap: 4 },

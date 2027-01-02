@@ -1,25 +1,38 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Modal, Alert, ScrollView, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useStripe } from '@stripe/stripe-react-native';
 import { useAuth } from '../context/AuthContext';
-import { payForProduct, confirmProduct } from '../lib/payments';
+import { payForProduct, confirmProduct, getProducts } from '../lib/payments';
 import { theme as T } from '../theme';
 
+// Every line here must be something the code actually does. The list used to
+// promise priority ranking and early access, neither of which exists, and a
+// monthly subscription the payment flow never created.
 const PERKS = [
-  ['checkmark-circle', 'Blue checkmark', 'A verified badge on your profile and every post.'],
-  ['flash-outline', 'Priority reach', 'Your posts are ranked ahead of the rest.'],
-  ['sparkles-outline', 'Early access', 'Try new sqawk features before anyone else.'],
+  ['checkmark-circle', 'Blue checkmark', 'A badge on your profile and every post.'],
+  ['infinite-outline', 'One payment', 'A single charge — not a subscription, so there is nothing to cancel.'],
   ['heart-outline', 'Support sqawk', 'You keep an independent, ad-free timeline alive.']
 ];
 
 export default function PremiumModal({ visible, onClose }) {
   const { refreshSession } = useAuth();
   const [busy, setBusy] = useState(false);
+  const [product, setProduct] = useState(null);
 
   // useStripe is safe to call outside StripeProvider (it returns null), so the
   // modal renders in builds without a publishable key.
   const { initPaymentSheet, presentPaymentSheet } = useStripe() || {};
+
+  // The price comes from the server, which is also what decides the charge.
+  // Hardcoding "$8" here is how the old copy promised a monthly subscription
+  // that the payment code never created.
+  useEffect(() => {
+    if (!visible) return;
+    let alive = true;
+    getProducts().then(p => { if (alive) setProduct(p.sqawk_premium); });
+    return () => { alive = false; };
+  }, [visible]);
 
   const subscribe = async () => {
     if (busy) return;
@@ -50,13 +63,15 @@ export default function PremiumModal({ visible, onClose }) {
       await confirmProduct({ product: 'sqawk_premium', paymentIntentId });
       await refreshSession();
       onClose?.();
-      Alert.alert('Welcome to sqawk Premium', 'Your account is now premium.');
+      Alert.alert('Welcome to sqawk Premium', 'Your account is now premium. The badge is on your profile.');
     } catch (e) {
-      Alert.alert('Subscription failed', e.message);
+      Alert.alert('Purchase failed', e.message);
     } finally {
       setBusy(false);
     }
   };
+
+  const price = product?.label || '—';
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -71,11 +86,11 @@ export default function PremiumModal({ visible, onClose }) {
             </TouchableOpacity>
           </View>
 
-          <Text style={S.title}>sqawk Premium</Text>
+          <Text style={S.title}>{product?.title || 'sqawk Premium'}</Text>
           <Text style={S.price}>
-            $8<Text style={S.per}> / month</Text>
+            {price}<Text style={S.per}> once</Text>
           </Text>
-          <Text style={S.blurb}>Get verified and stand out.</Text>
+          <Text style={S.blurb}>{product?.blurb || 'One payment, Premium unlocked for good.'}</Text>
 
           <ScrollView style={{ maxHeight: 260 }} showsVerticalScrollIndicator={false}>
             {PERKS.map(([icon, title, body]) => (
@@ -92,12 +107,14 @@ export default function PremiumModal({ visible, onClose }) {
           <TouchableOpacity style={[S.cta, busy && { opacity: 0.6 }]} onPress={subscribe} disabled={busy}>
             {busy
               ? <ActivityIndicator color={T.bg} />
-              : <Text style={S.ctaT}>Subscribe — $8/month</Text>}
+              : <Text style={S.ctaT}>Pay {price}</Text>}
           </TouchableOpacity>
           <TouchableOpacity style={S.later} onPress={onClose}>
             <Text style={S.laterT}>Maybe later</Text>
           </TouchableOpacity>
-          <Text style={S.legal}>Cancel any time. Billed monthly through the app store.</Text>
+          <Text style={S.legal}>
+            One-time payment. Premium does not renew, so there is nothing to cancel.
+          </Text>
         </View>
       </View>
     </Modal>

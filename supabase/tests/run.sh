@@ -73,6 +73,18 @@ for t in supabase/tests/[0-9][0-9]_*.sql; do
   fi
 done
 
+# ── Client queries vs the real schema ─────────────────────────
+# PostgREST answers a query for a missing column with `{ data: null, error }`
+# rather than throwing, so a typo shows up as an empty screen instead of a crash.
+# This compares every table, column and rpc the client names with the database.
+echo "auditing client queries against the schema…"
+if python3 supabase/tests/client_schema_audit.py \
+     --psql-prefix "$DOCKER exec -i $CONTAINER psql -U postgres -d sqawk"; then
+  :
+else
+  status=1
+fi
+
 # ── PostgREST + supabase-js end-to-end ────────────────────────
 echo "starting postgrest…"
 $DOCKER run -d --name "$PGRST" --network "$NET" -p 3000:3000 \

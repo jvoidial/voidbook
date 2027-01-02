@@ -10,17 +10,26 @@ import { theme as T } from '../theme';
 
 // PostgREST filter syntax uses , . ( ) and % as delimiters, so strip them from
 // user input rather than trying to escape each one.
-const clean = (s) => s.replace(/[%,()\\]/g, ' ').trim();
+// A leading @ or # is how the user identifies the kind of thing they want, not
+// part of the text: handles are stored without '@'.
+const clean = (s) => s.replace(/[%,()\\]/g, ' ').replace(/^[@#]/, '').trim();
 
-export default function SearchScreen() {
+export default function SearchScreen({ route }) {
   const nav = useNavigation();
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(route?.params?.q || '');
   const [tab, setTab] = useState('people');
   const [people, setPeople] = useState([]);
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const seq = useRef(0);
+
+  // A tapped @mention with no matching loaded profile lands here with the
+  // handle, so the search box is already filled in.
+  useEffect(() => {
+    const incoming = route?.params?.q;
+    if (incoming) setQ(incoming);
+  }, [route?.params?.q]);
 
   useEffect(() => {
     const term = clean(q);

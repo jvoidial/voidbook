@@ -13,6 +13,9 @@ export default function AdminScreen({ navigation }) {
   const [q, setQ] = useState('');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
+  const [tab, setTab] = useState('users');
+  const [reports, setReports] = useState([]);
+  const [reportsLoading, setReportsLoading] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -39,6 +42,32 @@ export default function AdminScreen({ navigation }) {
     setBusyId(null);
     if (error) {
       setUsers(prev => prev.map(x => x.id === u.id ? { ...x, is_verified: !next, verified: !next } : x));
+      Alert.alert('Update failed', error.message);
+    }
+  };
+
+  // The moderation queue. Reports arrive from `report_content()`, and the admin
+  // read policy in migration 011 is what makes them visible here; a non-admin
+  // gets an empty list rather than an error.
+  const loadReports = async () => {
+    setReportsLoading(true);
+    const { data, error } = await supabase.from('reports')
+      .select('*').order('created_at', { ascending: false }).limit(200);
+    if (error) Alert.alert('Could not load reports', error.message);
+    setReports(data || []);
+    setReportsLoading(false);
+  };
+
+  useEffect(() => {
+    if (tab === 'reports' && authorised) loadReports();
+  }, [tab, authorised]);
+
+  const setReportStatus = async (report, status) => {
+    const previous = report.status;
+    setReports(prev => prev.map(r => r.id === report.id ? { ...r, status } : r));
+    const { error } = await supabase.from('reports').update({ status }).eq('id', report.id);
+    if (error) {
+      setReports(prev => prev.map(r => r.id === report.id ? { ...r, status: previous } : r));
       Alert.alert('Update failed', error.message);
     }
   };
@@ -79,13 +108,54 @@ export default function AdminScreen({ navigation }) {
         <Text style={S.stat}><Text style={S.statNum}>{verifiedCount}</Text> verified</Text>
       </View>
 
-      <View style={S.searchWrap}>
-        <Ionicons name="search" size={18} color={T.muted} />
-        <TextInput style={S.search} placeholder="Search users" placeholderTextColor={T.muted}
-          autoCapitalize="none" value={q} onChangeText={setQ} />
+      <View style={S.tabs}>
+        <TouchableOpacity style={[S.tab, tab === 'users' && S.tabOn]} onPress={() => setTab('users')}>
+          <Text style={[S.tabT, tab === 'users' && S.tabTOn]}>Users</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={[S.tab, tab === 'reports' && S.tabOn]} onPress={() => setTab('reports')}>
+          <Text style={[S.tabT, tab === 'reports' && S.tabTOn]}>Reports</Text>
+        </TouchableOpacity>
       </View>
 
-      {loading ? (
+      {tab === 'reports' ? (
+        reportsLoading ? (
+          <ActivityIndicator color={T.accent} style={{ marginTop: 40 }} />
+        ) : (
+          <FlatList
+            data={reports}
+            keyExtractor={i => i.id}
+            renderItem={({ item }) => (
+              <View style={S.reportRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={S.reportKind}>
+                    {item.target_kind} · {item.reason}
+                  </Text>
+                  <Text style={S.reportId}>{item.target_id}</Text>
+                  <Text style={S.reportDate}>
+                    {new Date(item.created_at).toLocaleString()} · {item.status}
+                  </Text>
+                  {!!item.details && <Text style={S.reportDetails}>{item.details}</Text>}
+                </View>
+                {item.status === 'open' ? (
+                  <View style={S.reportActions}>
+                    <TouchableOpacity style={[S.btn, S.btnOff]} onPress={() => setReportStatus(item, 'dismissed')}>
+                      <Text style={[S.btnT, S.btnTOff]}>Dismiss</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={[S.btn, S.btnOn]} onPress={() => setReportStatus(item, 'actioned')}>
+                      <Text style={[S.btnT, S.btnTOn]}>Actioned</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <TouchableOpacity style={[S.btn, S.btnOff]} onPress={() => setReportStatus(item, 'open')}>
+                    <Text style={[S.btnT, S.btnTOff]}>Reopen</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
+            ListEmptyComponent={<Text style={S.empty}>No reports. Nothing to moderate.</Text>}
+          />
+        )
+      ) : loading ? (
         <ActivityIndicator color={T.accent} style={{ marginTop: 40 }} />
       ) : (
         <FlatList
@@ -139,6 +209,18 @@ const S = StyleSheet.create({
                 marginHorizontal: 16, marginBottom: 12, paddingHorizontal: 12, height: 42,
                 borderRadius: 20, borderWidth: 1, borderColor: T.border },
   search: { flex: 1, color: T.text, fontSize: 15 },
+  tabs: { flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingBottom: 12 },
+  tab: { paddingHorizontal: 16, paddingVertical: 7, borderRadius: 16, borderWidth: 1, borderColor: T.border },
+  tabOn: { backgroundColor: T.accent, borderColor: T.accent },
+  tabT: { color: T.text, fontSize: 12, fontWeight: '800' },
+  tabTOn: { color: '#000' },
+  reportRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16,
+               borderBottomWidth: 1, borderBottomColor: T.border },
+  reportKind: { color: T.text, fontSize: 14, fontWeight: '700' },
+  reportId: { color: T.muted, fontSize: 10, marginTop: 2 },
+  reportDate: { color: T.muted, fontSize: 11, marginTop: 2 },
+  reportDetails: { color: T.subText, fontSize: 12, marginTop: 4 },
+  reportActions: { gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', padding: 16,
          borderBottomWidth: 1, borderBottomColor: T.border },
   av: { width: 44, height: 44, borderRadius: 22, backgroundColor: T.surface,

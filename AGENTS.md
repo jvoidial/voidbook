@@ -37,13 +37,23 @@ is split, renamed or added. That made the release step re-publish the existing
 `v1.0.1` release and clobber its asset instead of creating a new one — the APK
 looked missing from the Releases tab even though the build succeeded.
 
-Tags are derived from the tags that already exist instead:
+The tag is the app version, read from `mobile/app.json`:
 
 ```bash
-newest=$(git ls-remote --tags --refs origin 'v1.0.*' \
-  | sed 's#.*refs/tags/v1.0\.##' | grep -E '^[0-9]+$' | sort -n | tail -1 || true)
-tag="v1.0.$(( ${newest:-0} + 1 ))"
+version=$(node -p "require('./mobile/app.json').expo.version")
+tag="v$version"
 ```
+
+The previous rule counted `v1.0.*` from the remote and ignored `app.json`, which
+is how the tree came to say 1.1.0 while releases were still numbered `v1.0.x`.
+Two consequences to keep in mind:
+
+- **Bump `expo.version` to ship.** If the tag already exists at a different
+  commit, the workflow fails and says so, rather than overwriting that release's
+  assets. Also bump `android.versionCode` and `ios.buildNumber`: Android refuses
+  to install a build whose versionCode does not increase.
+- A re-run of the same commit finds the tag pointing at `GITHUB_SHA` and reuses
+  it, so the iOS asset attached to that release is not orphaned.
 
 Keep the `if: github.ref == 'refs/heads/main'` guard on the release step: without
 it a `workflow_dispatch` on a feature branch would publish a release.
@@ -57,7 +67,8 @@ building. So the roles are split:
 
 - **Android owns the tag.** It creates the release (about 10 minutes in) and
   uploads the APK.
-- **iOS waits** for a release whose tag points at *this commit*, then attaches the
+- **iOS waits** for a release whose tag points at *this commit* (any
+  `v<major>.<minor>.<patch>` tag, not just `v1.0.*`), then attaches the
   IPA with `softprops/action-gh-release` and the same `tag_name`. It never creates
   a tag. Waiting on the commit — not just "the newest release" — stops a previous
   version's release being matched.
@@ -158,13 +169,67 @@ The webhook is deployed with `--no-verify-jwt` and that is load-bearing:
 Both functions are reachable without a JWT by design; neither trusts the request
 body for identity or price.
 
+### The price is server-side, and it is a one-off
+
+`PRODUCTS` in `create-payment-intent` is the only place a price exists.
+`{ action: 'products' }` returns that table so the app can *display* the figure
+without hardcoding it; the charge is still built from `PRODUCTS`, never from the
+request. A price edit is therefore one line here, not a client change that has to
+stay in step with what is charged.
+
+It is a **one-time payment**, not a subscription: there is no Stripe price, no
+recurring charge and nothing to cancel. The copy in `PremiumModal` must say so —
+it used to read "$8/month" and "cancel any time", which described a subscription
+the code never created.
+
+### Edge function imports
+
+Use `npm:` specifiers (`npm:stripe@16`, `npm:@supabase/supabase-js@2`), not
+`https://esm.sh/...`. The `esm.sh` imports were resolved at cold start, so an
+esm.sh hiccup returned an opaque `WORKER_ERROR` for every request instead of a
+JSON error — that is what `stripe-webhook` was doing in production. `Deno.serve`
+also wraps the handler in a `try/catch` for the same reason: a crash should answer
+with a JSON 500 the logs explain, not a blank worker error.
+
+`deno check supabase/functions/*/index.ts` type-checks all three functions; run it
+before deploying, because `supabase functions deploy` does not.
+
+### The sales ledger is separate from the entitlement
+
+`product_purchases` (migration `012`) records one row per verified PaymentIntent,
+for every product, written only by the two edge functions with the service role.
+`premium_purchases` is *not* that table: its primary key on the intent id is what
+makes a replayed grant a no-op, so it is an entitlement record and holds Premium
+only. Reading receipts from it alone hid the $1 listing fee.
+
+The `$1` business listing used to be recorded nowhere server side — the client
+sent `businesses.paid: true` and nothing checked it, the same class of bug as
+`activate_premium()`. `protect_business_paid` now rejects a `paid` write unless a
+`business_listing` row exists for that owner, so the flag means "a payment was
+verified" instead of "the client said so".
+
 ## Production setup
 
-`finalize-production.sh` is the operator script: it stores the Stripe secrets,
-applies migrations, deploys the edge function, sets the Actions secret and
-dispatches a build. It dispatches `workflow_dispatch` rather than pushing an
-empty commit, because both workflows filter on `paths: mobile/**` and an empty
-commit would not match.
+`finalize-production.sh` is the operator script. It takes every value from the
+environment when it is set and prompts with hidden input otherwise, then:
+
+1. stores `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` and `DAILY_API_KEY` as
+   Edge Function secrets (through a 0600 temp file that is overwritten on exit);
+2. applies the migrations with `supabase db push`;
+3. deploys all three functions, with `--no-verify-jwt` on `stripe-webhook` only;
+4. finds the Stripe webhook for `…/functions/v1/stripe-webhook` and **limits it to
+   `payment_intent.succeeded`**, or creates it, then stores the returned signing
+   secret as `STRIPE_WEBHOOK_SECRET`. Without that secret every delivery fails
+   signature verification and the safety-net path is dead;
+5. sets `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` and
+   `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY` as Actions secrets — they are compiled
+   into the bundle, so a build without them ships an app with no backend;
+6. dispatches both workflows with `workflow_dispatch` rather than pushing an
+   empty commit, because they filter on `paths: mobile/**` and an empty commit
+   would not match.
+
+The old webhook endpoint was subscribed to `*`, which posts every event in the
+account to the function for no reason.
 
 ## Android package name is frozen
 
@@ -189,6 +254,57 @@ cd mobile && npx expo export --platform android --output-dir /tmp/expout && rm -
 
 For a fast check while editing, resolve every import specifier against the
 filesystem (relative -> real file, bare -> `node_modules/<pkg>` exists).
+
+## `posts.audience` is enforced by a restrictive read policy
+
+The column has always held `public | followers | private`, but until migration
+`013` the policy was `audience = 'public' or author_id = auth.uid()`, so choosing
+"followers" made a post visible to nobody but its author. The composer offered a
+control that silently made the post private.
+
+`posts_read_audience` now resolves all three cases, including the follow check.
+`comments_read_all` was `using (true)`, which leaked the reply text on a
+restricted post; `comments_read_post` defers to the post policy instead of copying
+its rules (`exists (select 1 from posts p where p.id = comments.post_id)` runs
+under the caller's RLS). Copying the audience rules into the comment policy would
+drift the moment the post policy changed.
+
+`likes` and `reposts` stay `using (true)` on purpose: a row is a pair of ids, and
+restricting them would make the feed's counter query lose rows silently.
+
+## Client queries are checked against the schema, not against memory
+
+PostgREST returns `{ data: null, error }` for a missing column, so a typo reads as
+"no posts" instead of failing loudly. `supabase/tests/client_schema_audit.py`
+compares every `.from()` / `.select()` column / `.eq('col')` / insert key / `.rpc()`
+in `mobile/src` with the database that `run.sh` just migrated, and exits with the
+number of problems. Run it after any migration or query change; `run.sh` runs it
+for you.
+
+## sqawk has its own Supabase project
+
+Two products share one Supabase account and they must not be confused:
+
+| Product | Project |
+| --- | --- |
+| sqawk (this repo) | `blxhcaiowvvqvjacllsx` |
+| VOIDASI GPT / VOIDASI Bot (`jvoidial/void-ai-apk`) | `wtyksmoqeehmbcqwedkc` |
+
+A VOIDASI publishable key is a *valid* key — the project answers `/auth/v1/health`
+with 200 — so a build pointed at VOIDASI's project succeeds, publishes, and shows
+an empty timeline because there is no `posts` table there. That is why the build
+guard checks two things and not one:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}' "$URL/auth/v1/health" -H "apikey: $KEY"          # want 200
+curl -s -o /dev/null -w '%{http_code}' "$URL/rest/v1/posts?select=id&limit=1" -H "apikey: $KEY"  # want 200
+```
+
+Both were verified against the real projects: a VOIDASI pair gives 404 on `posts`,
+and sqawk's own pair gives 200 on both. Use `/auth/v1/health` or `posts` to test a
+key — `profiles` and the other RLS-protected tables answer `401 permission denied`
+for a perfectly valid key, which looks identical to "Invalid API key" and wasted a
+session once.
 
 ## Supabase conventions
 
@@ -267,6 +383,16 @@ filesystem (relative -> real file, bare -> `node_modules/<pkg>` exists).
 - The Daily **API key never reaches the client**. The app calls the `daily-token`
   edge function, which authenticates the caller from their Supabase JWT and mints
   a meeting token. Never embed `DAILY_API_KEY` in `EXPO_PUBLIC_*`.
+- **A stream is a row in `live_sessions`** (migration `011`), written by
+  `start_live_session(title, mode, room)` and closed by `end_live_session(room)`.
+  The room row is what the Watch tab lists. Minting a Daily room without the row
+  is why the tab used to be "coming soon": the room existed and nobody could find
+  it. `LiveRoomScreen` ends the session on unmount, so a host leaving closes it.
+- **`is_owner` is decided in `daily-token`, not by the caller.** The function
+  looks the room up in `live_sessions` and gives owner rights only to its host; a
+  viewer gets a plain participant token, and a viewer of an `ended` room gets
+  `410 stream_ended`. The old code sent `is_owner: true` to everybody, which let
+  any viewer mute the host or eject the room.
 - `LiveRoomScreen` owns the call object lifecycle: create on mount, `leave()` then
   `destroy()` on unmount. `DailyMediaView` reads tracks from
   `participant.tracks.video.persistentTrack` (the top-level `participant.video`
@@ -275,6 +401,57 @@ filesystem (relative -> real file, bare -> `node_modules/<pkg>` exists).
   config plugins in `app.json` (`CAMERA`, `RECORD_AUDIO` on Android; the
   `NS*UsageDescription` keys on iOS). A feature needing the camera must be listed
   there or prebuild will not emit the permission.
+
+## Reporting and blocking
+
+Both are required by App Store Guideline 1.2, and both live in migration `011`.
+
+- **Reporting goes through `report_content(kind, id, reason, details)`.** The RPC
+  takes the reporter from `auth.uid()` and checks the target row exists, because
+  `reports` is polymorphic (`target_kind` + `target_id`) and Postgres cannot
+  foreign-key that. `unique (reporter_id, target_kind, target_id)` makes a second
+  tap a no-op, so the RPC returns `false` rather than raising.
+- **The reasons in `ReportSheet` must match the `reports.reason` check
+  constraint.** A reason the constraint does not list fails the insert.
+- **Blocking is enforced in RLS, not in the client.** `posts_hide_blocked` and
+  `comments_hide_blocked` are **`as restrictive`** policies: they are ANDed with
+  the permissive read policies, so a blocked author's rows are unreachable even
+  for a client that skips the local filter. A permissive policy would not do
+  this — permissive policies OR together.
+- `blocks` is readable only by the blocker. The blocked user must not be able to
+  see the row, which is why there is no `blocked_id = auth.uid()` read policy.
+- The moderation queue is the Reports tab in `AdminScreen`; admins read every
+  report through `reports_admin_read`/`reports_admin_update`.
+
+## Deleting an account
+
+`delete_my_account()` (migration `011`) deletes the caller's `auth.users` row and
+nothing else, because everything else cascades from `profiles` (which references
+`auth.users on delete cascade`). Do not hand-write a delete list: it drifts from
+the schema. The one thing that does *not* cascade is storage, so the function
+best-effort deletes objects under the user's folder first and swallows any error
+there — an orphaned file is a smaller problem than an account the user cannot
+remove. RLS alone could never do this: the profile policies only allow `UPDATE`.
+
+## Reachable actions, and no invented data
+
+- **Every action needs a destination.** Notifications were loaded and rendered
+  but nothing linked to them, so they were unreachable; a bell in the home header
+  is now the entry point. When adding a screen, check that something navigates to
+  it and that pressing the row does the thing it names.
+- **Report is only offered for other people.** `report_content()` rejects
+  reporting your own post or profile, so a Report row on your own content can only
+  produce an error. It is hidden there, and Delete/Edit take its place.
+- **`editPost` needs a modal, not `Alert.prompt`.** `Alert.prompt` is iOS-only, so
+  the editor is `EditPostModal` and works on both platforms.
+- **Do not render a number that nothing maintains.** `posts.views` was rendered in
+  the action bar but no such column exists, so it always displayed 0, and the
+  profile showed a "Tokens" stat that nothing ever changed. Both are gone. Derive
+  counters from their rows (`likes`, `reposts`, `comments`) or do not show them.
+- **Hashtags and mentions are links.** `RichText` tokenises a post body once and
+  gives `#tag` a Hashtag screen and `@handle` a profile. An unresolved handle
+  opens Search pre-filled — `navigate('MainTabs', { screen: 'Search', params: {
+  q } })`, because Search lives in the tab navigator.
 
 ## Client conventions
 

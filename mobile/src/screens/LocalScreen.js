@@ -8,7 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useStripe } from '@stripe/stripe-react-native';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
-import { payForProduct, confirmProduct } from '../lib/payments';
+import { payForProduct, confirmProduct, getProducts } from '../lib/payments';
 import { theme as T } from '../theme';
 
 const TABS = ['Businesses', 'Communities'];
@@ -54,6 +54,11 @@ export default function LocalScreen() {
 
   const openAdd = () => { setForm({ name: '', city: '', category: 'other', description: '' }); setModal(true); };
 
+  // The fee is whatever the server charges; the client never decides the price.
+  const [fee, setFee] = useState(null);
+  useEffect(() => { getProducts().then(p => setFee(p.business_listing || null)); }, []);
+  const feeLabel = fee ? `$${(fee.amount / 100).toFixed(2)} listing fee` : 'Listing fee';
+
   const submit = async () => {
     if (!form.name.trim()) return;
     try {
@@ -91,7 +96,9 @@ export default function LocalScreen() {
       setModal(false);
       await load();
       if (tab === 'Businesses') {
-        Alert.alert('Listed', paid ? 'Your business is live.' : 'Your business is live (listing fee not charged — payments are not configured).');
+        Alert.alert('Listed', paid
+          ? 'Your business is live.'
+          : 'Your business is live, but the listing fee was not charged because this build has no Stripe key.');
       }
     } catch (e) {
       Alert.alert('Could not save', e.message);
@@ -200,7 +207,7 @@ export default function LocalScreen() {
             {tab === 'Businesses' && (
               <View style={S.feeRow}>
                 <Ionicons name="pricetag-outline" size={16} color={T.link} />
-                <Text style={S.feeT}>$1 listing fee (simulated)</Text>
+                <Text style={S.feeT}>{feeLabel}</Text>
               </View>
             )}
 

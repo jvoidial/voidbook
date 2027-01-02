@@ -11,7 +11,7 @@ import { theme as T } from '../theme';
 
 export default function FeedScreen() {
   const nav = useNavigation();
-  const { state, ready, addPost } = useApp();
+  const { state, ready, addPost, refresh } = useApp();
   // `user` is the Supabase auth user (id/email only); display fields live on
   // the profile row, so read the name/avatar from there.
   const { user, profile } = useAuth();
@@ -21,9 +21,20 @@ export default function FeedScreen() {
   const [text, setText] = useState('');
   const [asset, setAsset] = useState(null);
   const [busy, setBusy] = useState(false);
+  // Mirrors the `posts.audience` check constraint. 'followers' is enforced by RLS
+  // since migration 013, so the choice really does restrict who can read it.
+  const [audience, setAudience] = useState('public');
+  const LIMIT = 5000;
   const usersById = Object.fromEntries((state.users || []).map(u => [u.id, u]));
+  const unread = (state.notifications || []).filter(n => !n.read).length;
+  const [refreshing, setRefreshing] = useState(false);
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try { await refresh(); } catch (e) { Alert.alert('Could not refresh', e?.message || 'Please try again.'); }
+    finally { setRefreshing(false); }
+  };
 
-  const closeModal = () => { setModal(false); setText(''); setAsset(null); };
+  const closeModal = () => { setModal(false); setText(''); setAsset(null); setAudience('public'); };
 
   const attach = async () => {
     try {
@@ -38,7 +49,7 @@ export default function FeedScreen() {
       setBusy(true);
       let mediaUrl = null;
       if (asset) mediaUrl = await uploadMedia(asset, 'post', user.id);
-      await addPost(text.trim(), mediaUrl, mediaUrl ? 'image' : null);
+      await addPost(text.trim(), mediaUrl, mediaUrl ? 'image' : null, audience);
       closeModal();
     } catch (e) { Alert.alert('Post failed', e.message); }
     finally { setBusy(false); }
@@ -62,6 +73,12 @@ export default function FeedScreen() {
           <TouchableOpacity onPress={() => nav.navigate('StartLive')} hitSlop={10}>
             <Ionicons name="radio-outline" size={24} color={T.text} />
           </TouchableOpacity>
+          {/* Notifications existed but nothing linked to them, so they were
+              unreachable. This is the only bell in the app. */}
+          <TouchableOpacity onPress={() => nav.navigate('Notifications')} hitSlop={10}>
+            <Ionicons name="notifications-outline" size={24} color={T.text} />
+            {unread > 0 && <View style={S.bellDot} />}
+          </TouchableOpacity>
           <TouchableOpacity onPress={() => nav.navigate('Settings')} hitSlop={10}>
             <Ionicons name="sparkles" size={24} color={T.text} />
           </TouchableOpacity>
@@ -75,11 +92,15 @@ export default function FeedScreen() {
           <Ionicons name="cloud-offline-outline" size={40} color={T.muted} />
           <Text style={S.emptyT}>Could not load your feed</Text>
           <Text style={S.emptySub}>{state.loadError}</Text>
+          <TouchableOpacity style={S.retry} onPress={onRefresh} disabled={refreshing}>
+            <Text style={S.retryT}>{refreshing ? 'Retrying…' : 'Try again'}</Text>
+          </TouchableOpacity>
         </View>
       ) : (
         <FlatList
           data={state.posts}
           keyExtractor={i => i.id}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={T.text} />}
           renderItem={({ item }) => <PostCard post={item} user={usersById[item.userId]} />}
           ListEmptyComponent={
             <View style={S.empty}>
@@ -123,6 +144,7 @@ export default function FeedScreen() {
               autoFocus
               value={text}
               onChangeText={setText}
+              maxLength={LIMIT}
             />
           </View>
 
@@ -135,10 +157,30 @@ export default function FeedScreen() {
             </View>
           )}
 
-          <TouchableOpacity style={S.mediaBtn} onPress={attach} disabled={busy}>
-            <Ionicons name="image-outline" size={22} color={T.link} />
-            <Text style={S.mediaBtnT}>Add photo</Text>
-          </TouchableOpacity>
+          <View style={S.composerFooter}>
+            <TouchableOpacity style={S.mediaBtn} onPress={attach} disabled={busy}>
+              <Ionicons name="image-outline" size={22} color={T.link} />
+              <Text style={S.mediaBtnT}>Add photo</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={S.audienceBtn}
+              onPress={() => setAudience(a => (a === 'public' ? 'followers' : 'public'))}
+            >
+              <Ionicons
+                name={audience === 'public' ? 'globe-outline' : 'people-outline'}
+                size={16}
+                color={T.link}
+              />
+              <Text style={S.audienceT}>
+                {audience === 'public' ? 'Anyone can see' : 'Followers only'}
+              </Text>
+            </TouchableOpacity>
+
+            <Text style={[S.counter, text.length > LIMIT * 0.9 && { color: T.danger }]}>
+              {LIMIT - text.length}
+            </Text>
+          </View>
         </SafeAreaView>
       </Modal>
     </SafeAreaView>
@@ -163,9 +205,16 @@ const S = StyleSheet.create({
   previewWrap: { marginHorizontal: 16, marginBottom: 12 },
   preview: { width: '100%', height: 180, borderRadius: 16, borderWidth: 1, borderColor: T.border },
   removeMedia: { position: 'absolute', top: 8, right: 8, width: 28, height: 28, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.7)', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: T.border },
-  mediaBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 14, borderTopWidth: 1, borderTopColor: T.divider },
+  bellDot: { position: 'absolute', top: -2, right: -2, width: 9, height: 9, borderRadius: 5, backgroundColor: T.link, borderWidth: 1, borderColor: T.bg },
+  composerFooter: { flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, borderTopColor: T.divider, paddingRight: 16 },
+  audienceBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, paddingHorizontal: 16, paddingVertical: 14 },
+  audienceT: { color: T.link, fontSize: 13, fontWeight: '600' },
+  counter: { color: T.muted, fontSize: 12, fontVariant: ['tabular-nums'] },
+  mediaBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 14 },
   mediaBtnT: { color: T.link, fontSize: 15, fontWeight: '600' },
   empty: { padding: 60, alignItems: 'center', gap: 8 },
   emptyT: { color: T.text, fontSize: 16, fontWeight: '700' },
-  emptySub: { color: T.muted, fontSize: 13 }
+  emptySub: { color: T.muted, fontSize: 13, textAlign: 'center' },
+  retry: { marginTop: 8, borderWidth: 1, borderColor: T.divider, borderRadius: 20, paddingHorizontal: 18, paddingVertical: 8 },
+  retryT: { color: T.text, fontSize: 13, fontWeight: '600' }
 });

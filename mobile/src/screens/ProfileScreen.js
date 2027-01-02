@@ -117,12 +117,14 @@ export default function ProfileScreen() {
               <Text style={S.handle}>@{me.handle || user?.handle}</Text>
               {me.bio ? <Text style={S.bio}>{me.bio}</Text> : null}
 
+              {/* No "Tokens" tile: `profiles.tokens` has a default of 100 and
+                  nothing in the app ever changes it, so the number was fiction. */}
               <View style={S.stats}>
                 <View style={S.stat}><Text style={S.num}>{followerCount}</Text><Text style={S.lbl}>Followers</Text></View>
                 <View style={S.div} />
                 <View style={S.stat}><Text style={S.num}>{followingCount}</Text><Text style={S.lbl}>Following</Text></View>
                 <View style={S.div} />
-                <View style={S.stat}><Text style={S.num}>{me.tokens ?? 100}</Text><Text style={S.lbl}>Tokens</Text></View>
+                <View style={S.stat}><Text style={S.num}>{mine.length}</Text><Text style={S.lbl}>Posts</Text></View>
               </View>
 
               <View style={S.btnRow}>

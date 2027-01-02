@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, TextInput, StyleSheet, Modal, Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, TextInput, StyleSheet, Modal, Alert, KeyboardAvoidingView, Platform, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
@@ -100,7 +100,11 @@ export default function MessagesScreen({ route }) {
           const unread = item.messages.filter(m => m.from !== me && !m.read).length;
           return (
             <TouchableOpacity style={S.row} onPress={() => openConversation(item.id)}>
-              <View style={S.av}><Text style={S.avT}>{other?.name?.[0]}</Text></View>
+              <View style={S.av}>
+                {other?.avatar_url
+                  ? <Image source={{ uri: other.avatar_url }} style={S.avImg} />
+                  : <Text style={S.avT}>{other?.name?.[0] || '?'}</Text>}
+              </View>
               <View style={{ flex:1 }}>
                 <Text style={S.nm}>{other?.name}</Text>
                 <Text style={[S.hd, unread > 0 && { color: T.text, fontWeight: '600' }]} numberOfLines={1}>
@@ -156,6 +160,7 @@ const S = StyleSheet.create({
   title: { color:T.text, fontSize:20, fontWeight:'800' },
   sub: { color:T.muted, fontSize:12 },
   row: { flexDirection:'row', alignItems:'center', padding:16, borderBottomWidth:1, borderBottomColor:T.border },
+  avImg: { width: '100%', height: '100%' },
   av: { width:46, height:46, borderRadius:23, backgroundColor:T.surface,
         alignItems:'center', justifyContent:'center', marginRight:12,
         borderWidth:1, borderColor:T.border },

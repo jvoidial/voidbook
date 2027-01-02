@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
 import { theme as T } from '../../theme';
+import { explainError } from '../../lib/supabase';
 
 // Shown when the app is opened from a password-recovery link. The user is
 // already holding a valid session, so this only has to set the new password.
@@ -22,7 +23,7 @@ export default function ResetPasswordScreen() {
       clearRecovery();
       Alert.alert('Password updated', 'You are signed in with your new password.');
     } catch (e) {
-      Alert.alert('Could not update password', e.message);
+      Alert.alert('Could not update password', explainError(e));
     } finally {
       setBusy(false);
     }

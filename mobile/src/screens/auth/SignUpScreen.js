@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
 import { theme as T } from '../../theme';
+import { explainError } from '../../lib/supabase';
 
 export default function SignUpScreen({ navigation }) {
   const { signUp } = useAuth();
@@ -22,7 +23,7 @@ export default function SignUpScreen({ navigation }) {
     if (password !== confirm) return Alert.alert('Passwords do not match', 'Please re-enter your password.');
     setBusy(true);
     try { await signUp({ name, handle: handle || name, email, password }); }
-    catch (e) { Alert.alert('Sign up failed', e.message); }
+    catch (e) { Alert.alert('Sign up failed', explainError(e)); }
     finally { setBusy(false); }
   };
 
