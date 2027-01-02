@@ -6,6 +6,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import Daily, { DailyMediaView } from '@daily-co/react-native-daily-js';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { useApp } from '../context/AppContext';
 import { theme as T } from '../theme';
 
 const initial = (name) => (name || '?').trim()[0]?.toUpperCase() || '?';
@@ -14,7 +15,22 @@ export default function LiveRoomScreen() {
   const nav = useNavigation();
   const route = useRoute();
   const { user, profile } = useAuth();
-  const { title = 'Live', mode = 'video', room } = route.params || {};
+  const { endLive } = useApp();
+  const { title = 'Live', mode = 'video', room, isHost = false } = route.params || {};
+
+  // Ending the registration on unmount is what removes the stream from Watch.
+  // `ended` keeps it to one call, because both `leave()` and the effect cleanup
+  // run. `endLive` is held in a ref so this callback stays stable: it is a new
+  // function on every context render, and an unstable dependency here would
+  // re-run the join effect and re-join the room in a loop.
+  const ended = useRef(false);
+  const endLiveRef = useRef(endLive);
+  endLiveRef.current = endLive;
+  const finish = useCallback(async () => {
+    if (!isHost || !room || ended.current) return;
+    ended.current = true;
+    try { await endLiveRef.current(room); } catch { /* the stream still closes locally */ }
+  }, [isHost, room]);
 
   const callRef = useRef(null);
   const [status, setStatus] = useState('connecting'); // connecting | joined | error
@@ -69,9 +85,10 @@ export default function LiveRoomScreen() {
 
     return () => {
       alive = false;
+      finish();
       hangUp();
     };
-  }, [title, mode, room, nav, syncParticipants, hangUp]);
+  }, [title, mode, room, nav, syncParticipants, hangUp, finish]);
 
   const toggleMic = () => {
     const next = !micOn;
@@ -85,7 +102,7 @@ export default function LiveRoomScreen() {
     callRef.current?.setLocalVideo(next);
   };
 
-  const leave = async () => { await hangUp(); nav.goBack(); };
+  const leave = async () => { await finish(); await hangUp(); nav.goBack(); };
 
   const others = Object.values(parts).filter(p => !p.local);
   const local = parts.local;

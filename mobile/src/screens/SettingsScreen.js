@@ -4,17 +4,22 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
+import { useApp } from '../context/AppContext';
 import PremiumModal from '../components/PremiumModal';
+import { APP_VERSION } from '../lib/appInfo';
+import { supabase } from '../lib/supabase';
 import { theme as T } from '../theme';
 
 export default function SettingsScreen() {
   const nav = useNavigation();
   const { signOut, changePassword, profile } = useAuth();
+  const { deleteAccount } = useApp();
   const [pwOpen, setPwOpen] = useState(false);
   const [premium, setPremium] = useState(false);
   const [pw1, setPw1] = useState('');
   const [pw2, setPw2] = useState('');
   const [busy, setBusy] = useState(false);
+  const [receipts, setReceipts] = useState(null); // null = not loaded, [] = none
 
   const isAdmin = !!profile?.is_admin;
 
@@ -22,6 +27,67 @@ export default function SettingsScreen() {
     { text: 'Cancel', style: 'cancel' },
     { text: 'Sign Out', style: 'destructive', onPress: () => signOut() }
   ]);
+
+  // Deleting the account is irreversible and removes every post, message and
+  // purchase, so it is confirmed twice: the first tap explains the consequence,
+  // the second carries it out. The stores require this option to exist for any
+  // app that lets you create an account.
+  // The receipts the server recorded when Stripe confirmed a charge. This is the
+  // only proof of purchase a sideloaded build can show, since there is no store
+  // receipt to fall back on.
+  const openReceipts = async () => {
+    setReceipts([]);
+    try {
+      // `product_purchases` is the sales ledger: one row per verified charge for
+      // any product. `premium_purchases` is the entitlement record and only ever
+      // holds Premium, so on its own it would hide the $1 listing fee.
+      const [ledger, premium] = await Promise.all([
+        supabase.from('product_purchases')
+          .select('payment_intent_id, product, amount, currency, created_at')
+          .order('created_at', { ascending: false }),
+        supabase.from('premium_purchases')
+          .select('payment_intent_id, amount, currency, created_at')
+          .order('created_at', { ascending: false }),
+      ]);
+      if (ledger.error) throw ledger.error;
+      const seen = new Set((ledger.data || []).map(r => r.payment_intent_id));
+      // Premium bought before the ledger existed (migration 012) still shows.
+      const older = (premium.error ? [] : premium.data || [])
+        .filter(r => !seen.has(r.payment_intent_id));
+      setReceipts([...(ledger.data || []), ...older]
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at)));
+    } catch (e) {
+      setReceipts(null);
+      Alert.alert('Could not load purchases', e.message);
+    }
+  };
+
+  const confirmDelete = () => Alert.alert(
+    'Delete account?',
+    'This removes your profile, posts, messages and photos for good. It cannot be undone and Premium is not refunded.',
+    [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => Alert.alert(
+        'Last chance',
+        'Your account will be deleted immediately.',
+        [
+          { text: 'Keep my account', style: 'cancel' },
+          { text: 'Delete for good', style: 'destructive', onPress: runDelete }
+        ]
+      ) }
+    ]
+  );
+
+  const runDelete = async () => {
+    try {
+      await deleteAccount();
+      // The auth user is gone, so the local session is stale; signing out drops
+      // it and returns to the welcome screen.
+      await signOut();
+    } catch (e) {
+      Alert.alert('Could not delete your account', e.message);
+    }
+  };
 
   const closePw = () => { setPwOpen(false); setPw1(''); setPw2(''); };
 
@@ -66,17 +132,20 @@ export default function SettingsScreen() {
           <Row icon="person-outline" label="Edit Profile" onPress={() => nav.navigate('Profile')} />
           <Row icon="key-outline" label="Change Password" onPress={() => setPwOpen(true)} />
           <Row icon="lock-closed-outline" label="Privacy & Safety"
-            onPress={() => Alert.alert('Privacy & Safety', 'Posts are public. Your email is never shown to other users.')} />
+            onPress={() => Alert.alert('Privacy & Safety', 'Posts are public. Your email is never shown to other users. To report or block someone, open their profile and tap the ··· menu.')} />
           <Row icon="shield-checkmark-outline" label="Security"
             onPress={() => Alert.alert('Security', 'Your session is stored securely on this device and refreshed automatically.')} />
         </View>
 
-        {!profile?.is_premium && (
-          <View style={S.section}>
-            <Text style={S.secTitle}>Premium</Text>
+        <View style={S.section}>
+          <Text style={S.secTitle}>Premium</Text>
+          {profile?.is_premium ? (
+            <Row icon="checkmark-circle" label="Premium active" value="Verified" locked />
+          ) : (
             <Row icon="checkmark-circle-outline" label="Get sqawk Premium" onPress={() => setPremium(true)} />
-          </View>
-        )}
+          )}
+          <Row icon="receipt-outline" label="Purchases" onPress={openReceipts} />
+        </View>
 
         <View style={S.section}>
           <Text style={S.secTitle}>Appearance</Text>
@@ -86,7 +155,7 @@ export default function SettingsScreen() {
 
         <View style={S.section}>
           <Text style={S.secTitle}>About</Text>
-          <Row icon="information-circle-outline" label="sqawk v1.0.0"
+          <Row icon="information-circle-outline" label={`sqawk v${APP_VERSION}`}
             onPress={() => Alert.alert('sqawk', 'A black and white social layer.')} />
         </View>
 
@@ -100,6 +169,10 @@ export default function SettingsScreen() {
         <TouchableOpacity style={S.signOut} onPress={confirmSignOut}>
           <Ionicons name="log-out-outline" size={20} color={T.danger} />
           <Text style={S.signOutT}>Sign Out</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity style={S.deleteBtn} onPress={confirmDelete}>
+          <Text style={S.deleteT}>Delete account</Text>
         </TouchableOpacity>
       </ScrollView>
 
@@ -129,6 +202,38 @@ export default function SettingsScreen() {
         </View>
       </Modal>
 
+      <Modal visible={receipts !== null} transparent animationType="slide" onRequestClose={() => setReceipts(null)}>
+        <View style={S.modalBg}>
+          <View style={S.modal}>
+            <Text style={S.modalTitle}>Purchases</Text>
+            <Text style={S.modalSub}>Every completed payment on this account.</Text>
+            {(receipts || []).length === 0 ? (
+              <Text style={S.receiptEmpty}>No purchases yet.</Text>
+            ) : (
+              <ScrollView style={{ maxHeight: 280 }}>
+                {(receipts || []).map(r => (
+                  <View key={r.payment_intent_id} style={S.receipt}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={S.receiptAmt}>
+                        {(r.amount / 100).toFixed(2)} {String(r.currency || '').toUpperCase()}
+                        {r.product ? ` · ${r.product === 'sqawk_premium' ? 'Premium' : r.product.replace(/_/g, ' ')}` : ''}
+                      </Text>
+                      <Text style={S.receiptDate}>{new Date(r.created_at).toLocaleString()}</Text>
+                    </View>
+                    <Text style={S.receiptId}>{String(r.payment_intent_id).slice(-10)}</Text>
+                  </View>
+                ))}
+              </ScrollView>
+            )}
+            <View style={S.modalActions}>
+              <TouchableOpacity style={S.cancel} onPress={() => setReceipts(null)}>
+                <Text style={S.cancelT}>Close</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       <PremiumModal visible={premium} onClose={() => setPremium(false)} />
     </SafeAreaView>
   );
@@ -149,6 +254,13 @@ const S = StyleSheet.create({
   signOut: { flexDirection:'row', alignItems:'center', justifyContent:'center', gap:8,
              margin:24, padding:16, borderRadius:12, borderWidth:1, borderColor:T.danger },
   signOutT: { color:T.danger, fontWeight:'800', fontSize:15 },
+  deleteBtn: { alignItems:'center', paddingBottom:40 },
+  deleteT: { color:T.muted, fontSize:13, textDecorationLine:'underline' },
+  receiptEmpty: { color:T.muted, fontSize:13, paddingVertical:12 },
+  receipt: { flexDirection:'row', alignItems:'center', paddingVertical:12, borderBottomWidth:1, borderBottomColor:T.border },
+  receiptAmt: { color:T.text, fontSize:15, fontWeight:'700' },
+  receiptDate: { color:T.muted, fontSize:12, marginTop:2 },
+  receiptId: { color:T.muted, fontSize:11 },
   modalBg: { flex:1, backgroundColor:'rgba(0,0,0,0.85)', justifyContent:'center', padding:24 },
   modal: { backgroundColor:T.surface, borderRadius:20, padding:24, borderWidth:1, borderColor:T.border },
   modalTitle: { color:T.text, fontSize:20, fontWeight:'800' },

@@ -10,11 +10,20 @@
 //
 // Request  (POST, Authorization: Bearer <supabase access token>):
 //   { "title": "My stream", "mode": "video" | "audio" }
+//   { "room": "existing-room" }   // join somebody else's stream
 // Response:
 //   { "url": "https://<sub>.daily.co/<room>", "token": "<meeting token>",
-//     "room": "<room name>", "isOwner": true }
+//     "room": "<room name>", "isOwner": true|false }
+//
+// `isOwner` is decided here, from `live_sessions`, not from the request: a host
+// gets owner rights on their own room, and a viewer gets a plain participant
+// token for everyone else's. Handing every caller `is_owner: true` (which is
+// what this function used to do) let any viewer mute the host or eject the room.
 
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+// `npm:` specifiers are resolved at deploy time and vendored by the Edge
+// Runtime. The previous `https://esm.sh/...` imports were fetched at cold
+// start, so an esm.sh hiccup turned into WORKER_ERROR on every request.
+import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const DAILY_API = 'https://api.daily.co/v1';
 
@@ -59,7 +68,7 @@ async function daily(path: string, init: RequestInit, key: string) {
   return data;
 }
 
-Deno.serve(async (req) => {
+const handler = async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
 
@@ -86,6 +95,29 @@ Deno.serve(async (req) => {
 
   const roomName = (body.room || slug(body.title || 'live', user.id)).slice(0, 60);
 
+  // Who owns this room? `live_sessions` is the register the Watch tab reads and
+  // the only trustworthy answer: it is written by start_live_session(), which
+  // takes the host from auth.uid(). A room with no row yet is being created by
+  // this caller, so they are its host.
+  // The name shown in the room comes from the profile, not the email: an email
+  // address visible to every other participant is a privacy leak.
+  const { data: profile } = await supabase
+    .from('profiles').select('name').eq('id', user.id).maybeSingle();
+  const displayName = profile?.name || 'sqawk user';
+
+  const { data: session } = await supabase
+    .from('live_sessions')
+    .select('host_id, status')
+    .eq('room', roomName)
+    .maybeSingle();
+  const isOwner = !session || session.host_id === user.id;
+
+  // A viewer is joining a stream that must exist. Minting a token for any room
+  // name would let a caller spin up rooms on the owner's Daily account.
+  if (!isOwner && session.status === 'ended') {
+    return json({ error: 'stream_ended', room: roomName }, 410);
+  }
+
   try {
     // Create the room if it does not exist yet. `get` first so a second caller
     // (a viewer joining the same stream) reuses the room instead of erroring.
@@ -109,20 +141,33 @@ Deno.serve(async (req) => {
       }, key);
     }
 
+    // A viewer's token has no owner rights: Daily refuses owner-only actions
+    // (mute others, eject) for it, so a participant cannot take over the room.
     const token = await daily('/meeting-tokens', {
       method: 'POST',
       body: JSON.stringify({
         properties: {
           room_name: roomName,
-          user_name: user.email ?? user.id,
-          is_owner: true,
+          user_name: displayName,
+          ...(isOwner ? { is_owner: true } : { enable_screenshare: true }),
           exp: Math.floor(Date.now() / 1000) + 60 * 60 * 4,
         },
       }),
     }, key);
 
-    return json({ url: room.url, token: token.token, room: roomName, isOwner: true });
+    return json({ url: room.url, token: token.token, room: roomName, isOwner });
   } catch (e) {
     return json({ error: 'daily_request_failed', detail: String((e as Error)?.message || e) }, 502);
+  }
+};
+
+Deno.serve(async (req) => {
+  try {
+    return await handler(req);
+  } catch (e) {
+    // An uncaught throw would be reported as an opaque WORKER_ERROR. A 500 is
+    // correct either way (Stripe retries, the client shows an error), but this
+    // response says what actually broke.
+    return json({ error: 'unhandled', detail: String((e as Error)?.message || e) }, 500);
   }
 });

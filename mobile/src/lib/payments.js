@@ -1,6 +1,28 @@
 import { supabase } from './supabase';
 import { stripeEnabled } from './stripe';
 
+// Shown only if the price list cannot be fetched (offline, function undeployed).
+// The amount actually charged always comes from the server's PRODUCTS table, so
+// a stale value here can never change what a card is billed.
+const FALLBACK_PRODUCTS = {
+  sqawk_premium: { label: '$8', title: 'sqawk Premium', blurb: 'One payment, Premium unlocked for good.', mode: 'payment', amount: 800, currency: 'usd' },
+  business_listing: { label: '$1', title: 'Business listing', blurb: 'One-off fee to publish a business in the local directory.', mode: 'payment', amount: 100, currency: 'usd' },
+};
+
+// The server owns the price. Fetching it here means the button, the receipt and
+// the charge can never disagree; the bundled fallback is display only.
+export async function getProducts() {
+  try {
+    const { data, error } = await supabase.functions.invoke('create-payment-intent', {
+      body: { action: 'products' },
+    });
+    if (error || !data?.products) return FALLBACK_PRODUCTS;
+    return { ...FALLBACK_PRODUCTS, ...data.products };
+  } catch {
+    return FALLBACK_PRODUCTS;
+  }
+}
+
 // Shared Stripe PaymentSheet flow for any server-priced product.
 //
 // Returns `{ paid: true }` when the payment succeeded and `{ paid: false }` when
@@ -16,8 +38,11 @@ export async function payForProduct({ product, initPaymentSheet, presentPaymentS
   const { data, error } = await supabase.functions.invoke('create-payment-intent', {
     body: { product },
   });
-  if (error) throw new Error(error.message);
+  // A non-2xx status also sets `error`, but the body carries the reason the
+  // server refused (payment_not_completed, payment_not_yours, ...), which is far
+  // more useful than "Edge Function returned a non-2xx status code".
   if (data?.error) throw new Error(data.detail || data.error);
+  if (error) throw new Error(error.message);
 
   const init = await initPaymentSheet({
     merchantDisplayName: 'sqawk',
@@ -45,7 +70,10 @@ export async function confirmProduct({ product, paymentIntentId }) {
   const { data, error } = await supabase.functions.invoke('create-payment-intent', {
     body: { action: 'confirm', paymentIntentId, product },
   });
-  if (error) throw new Error(error.message);
+  // A non-2xx status also sets `error`, but the body carries the reason the
+  // server refused (payment_not_completed, payment_not_yours, ...), which is far
+  // more useful than "Edge Function returned a non-2xx status code".
   if (data?.error) throw new Error(data.detail || data.error);
+  if (error) throw new Error(error.message);
   return data;
 }

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, FlatList, StyleSheet, TouchableOpacity, Alert, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -6,12 +6,14 @@ import { useAuth } from '../context/AuthContext';
 import { useApp } from '../context/AppContext';
 import PostCard from '../components/PostCard';
 import BlueCheck from '../components/BlueCheck';
+import ReportSheet from '../components/ReportSheet';
 import { theme as T } from '../theme';
 
 export default function UserProfileScreen({ route, navigation }) {
   const { userId } = route.params;
   const { user: me } = useAuth();
-  const { state, toggleFollow, createConversation } = useApp();
+  const { state, toggleFollow, createConversation, blockUser, unblockUser } = useApp();
+  const [reporting, setReporting] = useState(false);
   const u = (state.users || []).find(x => x.id === userId) || { name: 'Unknown', handle: 'unknown', bio: '' };
   const usersById = Object.fromEntries((state.users || []).map(x => [x.id, x]));
   const posts = (state.posts || []).filter(p => p.userId === userId);
@@ -30,6 +32,24 @@ export default function UserProfileScreen({ route, navigation }) {
     } catch (e) { Alert.alert('Message', e.message); }
   };
 
+  const isBlocked = (state.blocked || []).includes(userId);
+
+  const block = async () => {
+    try {
+      if (isBlocked) await unblockUser(userId);
+      else await blockUser(userId);
+    } catch (e) { Alert.alert(isBlocked ? 'Could not unblock' : 'Could not block', e.message); }
+  };
+
+  const confirmBlock = () => Alert.alert(
+    `Block @${u.handle}?`,
+    'Their posts and comments disappear from your feed and you stop following them. They are not told.',
+    [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Block', style: 'destructive', onPress: block }
+    ]
+  );
+
   const follow = async () => {
     try { await toggleFollow(userId); }
     catch (e) { Alert.alert('Follow failed', e.message); }
@@ -43,7 +63,12 @@ export default function UserProfileScreen({ route, navigation }) {
         </TouchableOpacity>
         <Text style={S.title}>{u.name}</Text>
         <TouchableOpacity onPress={() => Alert.alert('Options', '', [
-          { text:'Report', style:'destructive', onPress:() => Alert.alert('Reporting unavailable', 'In-app reporting is not enabled yet.') },
+          { text:'Report', style:'destructive', onPress:() => setReporting(true) },
+          ...(isSelf ? [] : [{
+            text: isBlocked ? `Unblock @${u.handle}` : `Block @${u.handle}`,
+            style: isBlocked ? 'default' : 'destructive',
+            onPress: isBlocked ? block : confirmBlock,
+          }]),
           { text:'Cancel', style:'cancel' }
         ])}>
           <Ionicons name="ellipsis-horizontal" size={22} color={T.text} />
@@ -93,6 +118,13 @@ export default function UserProfileScreen({ route, navigation }) {
         }
         renderItem={({ item }) => <PostCard post={item} user={usersById[item.userId]} />}
         ListEmptyComponent={<Text style={S.empty}>No posts yet.</Text>}
+      />
+
+      <ReportSheet
+        visible={reporting}
+        onClose={() => setReporting(false)}
+        targetKind="profile"
+        targetId={userId}
       />
     </SafeAreaView>
   );

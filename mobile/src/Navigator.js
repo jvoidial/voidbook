@@ -27,6 +27,7 @@ import SavedScreen from './screens/SavedScreen';
 import AdminScreen from './screens/AdminScreen';
 import StartLiveScreen from './screens/StartLiveScreen';
 import LiveRoomScreen from './screens/LiveRoomScreen';
+import WatchScreen from './screens/WatchScreen';
 // Used by the hidden "Notifications" tab below. The screen existed but was never
 // imported, so the tab rendered an undefined component and crashed on sign-in.
 import NotificationsScreen from './screens/NotificationsScreen';
@@ -40,6 +41,7 @@ const navTheme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: T.bg
 const ICONS = {
   Home:        ['home', 'home-outline'], // X uses solid when active
   Search:      ['search', 'search-outline'],
+  Watch:       ['play-circle', 'play-circle-outline'],
   Local:       ['storefront', 'storefront-outline'],
   Marketplace: ['pricetags', 'pricetags-outline'],
   Messages:    ['mail', 'mail-outline']
@@ -74,6 +76,7 @@ function MainTabs() {
     })}>
       <Tab.Screen name="Home" component={FeedScreen} />
       <Tab.Screen name="Search" component={SearchScreen} />
+      <Tab.Screen name="Watch" component={WatchScreen} />
       <Tab.Screen name="Local" component={LocalScreen} />
       <Tab.Screen name="Marketplace" component={MarketplaceScreen} />
       <Tab.Screen name="Messages" component={MessagesScreen} options={{ tabBarBadge: unreadMsgs > 0 ? unreadMsgs : undefined, tabBarBadgeStyle: { backgroundColor: T.accent, color: '#FFF' } }} />

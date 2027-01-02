@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useApp } from '../context/AppContext';
+import ReportSheet from '../components/ReportSheet';
 import { theme as T } from '../theme';
 
 export default function PostDetailScreen({ route, navigation }) {
@@ -17,6 +18,7 @@ export default function PostDetailScreen({ route, navigation }) {
   const run = (fn, title) => Promise.resolve().then(fn).catch(e =>
     Alert.alert(title, e?.message || 'Please check your connection.'));
   const [text, setText] = useState('');
+  const [reporting, setReporting] = useState(false);
   const post = (state.posts || []).find(p => p.id === postId);
   const usersById = Object.fromEntries((state.users || []).map(u => [u.id, u]));
 
@@ -78,7 +80,7 @@ export default function PostDetailScreen({ route, navigation }) {
         <TouchableOpacity onPress={() => Alert.alert('Options', '', [
           ...(me?.id === post.userId ? [{ text:'Delete', style:'destructive',
             onPress: () => run(async () => { await deletePost(post.id); navigation.goBack(); }, 'Could not delete post') }] : []),
-          { text: 'Report', onPress: () => Alert.alert('Reporting unavailable', 'In-app reporting is not enabled yet.') },
+          { text: 'Report', onPress: () => setReporting(true) },
           { text: 'Cancel', style: 'cancel' }
         ])}>
           <Ionicons name="ellipsis-horizontal" size={22} color={T.text} />
@@ -117,7 +119,7 @@ export default function PostDetailScreen({ route, navigation }) {
                 <Ionicons name={bookmarked ? 'bookmark' : 'bookmark-outline'} size={20} color={bookmarked ? T.accent : T.subText} />
                 <Text style={S.barBtnT}>Save</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={S.barBtn} onPress={() => Alert.alert('Reporting unavailable', 'In-app reporting is not enabled yet.')}>
+              <TouchableOpacity style={S.barBtn} onPress={() => setReporting(true)}>
                 <Ionicons name="flag-outline" size={20} color={T.subText} /><Text style={S.barBtnT}>Report</Text>
               </TouchableOpacity>
             </View>
@@ -149,6 +151,12 @@ export default function PostDetailScreen({ route, navigation }) {
           <Ionicons name="send" size={16} color="#000" />
         </TouchableOpacity>
       </View>
+    <ReportSheet
+      visible={reporting}
+      onClose={() => setReporting(false)}
+      targetKind="post"
+      targetId={post.id}
+    />
     </SafeAreaView>
     </KeyboardAvoidingView>
   );

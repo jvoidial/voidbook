@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { supabase } from '../lib/supabase';
+import { supabase, backendConfigured } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 
 const Ctx = createContext(null);
@@ -17,13 +17,59 @@ const mapConversation = (c, me) => ({
     .sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
 });
 
+// A live stream row carries its host so the Watch tab can render a name without
+// depending on the profiles page window.
+const mapLive = (l) => ({
+  id: l.id,
+  room: l.room,
+  title: l.title,
+  mode: l.mode,
+  status: l.status,
+  hostId: l.host_id,
+  host: l.host || null,
+  startedAt: l.started_at,
+  ts: l.started_at
+});
+
+const NO_BACKEND = 'This build has no Supabase configuration, so there is nothing to load. '
+  + 'Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY and rebuild.';
+
 const EMPTY = {
   users: [], profiles: {}, posts: [], follows: [], bookmarks: [], myLikes: [], myReposts: [],
-  conversations: [], notifications: [], loadError: null,
-  // Present for the not-yet-migrated placeholder screens (Groups, Marketplace,
-  // Friends) so they render an empty list instead of throwing.
-  groups: [], listings: [], friends: { friends: [], requests: [], suggestions: [] },
+  conversations: [], notifications: [], live: [], blocked: [],
+  loadError: backendConfigured ? null : NO_BACKEND,
 };
+
+// Raised by the SECURITY DEFINER RPCs in migration 011. Postgres surfaces the
+// `raise exception` text verbatim, which is safe but not something to show a
+// user, so the known cases are translated and anything else falls through.
+const RPC_MESSAGES = {
+  target_not_found: 'That content no longer exists.',
+  cannot_report_self: 'You cannot report yourself.',
+  room_in_use: 'That stream name is already live. Try again.',
+  stream_ended: 'That stream has ended.',
+  not_authenticated: 'Please sign in again.',
+  invalid_target_kind: 'That cannot be reported.',
+};
+
+function friendlyRpcError(error) {
+  const raw = error?.message || 'Something went wrong.';
+  const key = Object.keys(RPC_MESSAGES).find(k => raw.includes(k));
+  return key ? RPC_MESSAGES[key] : raw;
+}
+
+// Daily room names must be URL-safe, and a reused name would collide with the
+// `live_sessions.room` unique key, so every stream gets its own suffix.
+function liveRoomName(title, me) {
+  const base = (title || 'live')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+  const who = (me || '').replace(/-/g, '').slice(0, 8);
+  const salt = Math.random().toString(36).slice(2, 6);
+  return `${base || 'live'}-${who}-${salt}`;
+}
 
 function normalizePosts(posts, comments, likes, reposts, me) {
   const byPost = {};
@@ -82,7 +128,7 @@ export function AppProvider({ children }) {
     let alive = true;
     (async () => {
       try {
-        const [profiles, posts, follows, bookmarks, convos, notifs, comments, likes, reposts] = await Promise.all([
+        const [profiles, posts, follows, bookmarks, convos, notifs, comments, likes, reposts, live, blocks] = await Promise.all([
           supabase.from('profiles').select('*').limit(500),
           // Soft-deleted posts are hidden by the `posts_read_public` policy for
           // other users, but the author's own policy lets them through, so
@@ -99,7 +145,15 @@ export function AppProvider({ children }) {
           supabase.from('notifications').select('*').eq('user_id', me).order('created_at', { ascending: false }).limit(50),
           supabase.from('comments').select('*').order('created_at', { ascending: true }).limit(1000),
           supabase.from('likes').select('*'),
-          supabase.from('reposts').select('*')
+          supabase.from('reposts').select('*'),
+          // Live streams are public, so the Watch tab can show anyone's. The
+          // `!host_id` hint is required for the same reason as the post author
+          // embed: profiles is reachable from live_sessions more than one way
+          // once other tables reference it.
+          supabase.from('live_sessions').select('*, host:profiles!host_id(*)').eq('status', 'live').order('started_at', { ascending: false }).limit(50),
+          // Only this user's own blocks are readable, so the list is exactly the
+          // set of authors whose posts must be hidden locally as well.
+          supabase.from('blocks').select('blocked_id')
         ]);
         if (!alive) return;
 
@@ -109,7 +163,8 @@ export function AppProvider({ children }) {
         // conversations. Surface the first failure instead of guessing later.
         const failed = [['profiles', profiles], ['posts', posts], ['follows', follows],
           ['bookmarks', bookmarks], ['conversations', convos], ['notifications', notifs],
-          ['comments', comments], ['likes', likes], ['reposts', reposts]]
+          ['comments', comments], ['likes', likes], ['reposts', reposts], ['live', live],
+          ['blocks', blocks]]
           .find(([, r]) => r?.error);
         if (failed) console.warn(`[sqawk] ${failed[0]} load failed:`, failed[1].error.message);
 
@@ -127,7 +182,9 @@ export function AppProvider({ children }) {
           myLikes,
           myReposts,
           conversations: (convos.data || []).map(c => mapConversation(c, me)),
-          notifications: (notifs.data || []).map(mapNotification)
+          notifications: (notifs.data || []).map(mapNotification),
+          live: (live.data || []).map(mapLive),
+          blocked: (blocks.data || []).map(b => b.blocked_id)
         });
       } catch (e) {
         // Do not swallow this: an empty feed that is really a failed load is
@@ -147,7 +204,9 @@ export function AppProvider({ children }) {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'posts' }, ({ new: p }) =>
         // Guard deleted_at: the author's own RLS policy still delivers their
         // soft-deleted rows over Realtime.
-        (p.deleted_at) ? undefined : setState(s => s.posts.some(x => x.id === p.id) ? s : {
+        // Realtime delivery is filtered by RLS, but a block that lands while the
+        // socket holds a subscription is cheapest to honour here than to chase.
+        (p.deleted_at) ? undefined : setState(s => (s.blocked.includes(p.author_id) || s.posts.some(x => x.id === p.id)) ? s : {
           ...s,
           posts: [{ ...p, userId: p.author_id, author: s.profiles[p.author_id] || null,
             ts: p.created_at, likes: 0, comments: [] }, ...s.posts]
@@ -193,6 +252,21 @@ export function AppProvider({ children }) {
         setState(s => s.notifications.some(x => x.id === n.id) ? s : {
           ...s, notifications: [mapNotification(n), ...s.notifications]
         }))
+      // A stream starting or ending must show up in the Watch tab without a
+      // pull-to-refresh, and an `ended` row must leave the list rather than sit
+      // there inviting taps that fail with `stream_ended`.
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'live_sessions' }, ({ new: l }) => {
+        if (!l?.id) return;
+        setState(s => {
+          const without = s.live.filter(x => x.id !== l.id);
+          if (l.status !== 'live') return { ...s, live: without };
+          // Keep the host profile we already resolved; the change payload has
+          // only the row, so an embed is not included.
+          const host = s.profiles[l.host_id] || s.live.find(x => x.id === l.id)?.host || null;
+          return { ...s, live: [mapLive({ ...l, host }), ...without]
+            .sort((a, b) => new Date(b.started_at) - new Date(a.started_at)) };
+        });
+      })
       .subscribe();
     return () => { supabase.removeChannel(sub); };
   }, [me]);
@@ -377,10 +451,70 @@ export function AppProvider({ children }) {
       await supabase.from('notifications').delete().eq('user_id', me);
     },
 
+    // Files a moderation report. The RPC attributes it to the caller and rejects
+    // a target that does not exist, so nothing here can be spoofed. Returns
+    // false when the user had already reported this target.
+    reportItem: async (targetKind, targetId, reason = 'other', details = null) => {
+      const { data, error } = await supabase.rpc('report_content', {
+        p_target_kind: targetKind,
+        p_target_id: targetId,
+        p_reason: reason,
+        p_details: details,
+      });
+      if (error) throw new Error(friendlyRpcError(error));
+      return data === true;
+    },
 
-    // Not part of the current schema; kept so existing screens don't crash.
-    toggleGroup: () => {}, acceptFriend: () => {}, rejectFriend: () => {},
-    addListing: () => {}, reportItem: () => {}
+    // Publishing a stream registers it first, so the Watch tab has something to
+    // list. The returned room name is what LiveRoomScreen joins.
+    startLive: async (title, mode) => {
+      const room = liveRoomName(title, me);
+      const { error } = await supabase.rpc('start_live_session', {
+        p_title: title, p_mode: mode, p_room: room
+      });
+      if (error) throw new Error(friendlyRpcError(error));
+      return room;
+    },
+
+    endLive: async (room) => {
+      const { error } = await supabase.rpc('end_live_session', { p_room: room });
+      if (error) throw new Error(friendlyRpcError(error));
+    },
+
+    // Blocking hides the user's posts and comments in the database (a
+    // restrictive RLS policy), so it applies instantly and everywhere. The local
+    // list lets the UI drop them without a refetch.
+    blockUser: async (userId) => {
+      if (userId === me) throw new Error('You cannot block yourself.');
+      const { error } = await supabase.from('blocks')
+        .insert({ blocker_id: me, blocked_id: userId });
+      // A double tap hits the primary key rather than creating a second row.
+      if (error && error.code !== '23505') throw new Error(error.message);
+      setState(s => ({
+        ...s,
+        blocked: s.blocked.includes(userId) ? s.blocked : [...s.blocked, userId],
+        posts: s.posts.filter(p => p.userId !== userId),
+        follows: s.follows.filter(f => !(f.follower_id === me && f.followee_id === userId)),
+      }));
+      // Blocking implies unfollowing. The reverse edge (their follow of me) is
+      // not ours to delete: `follows_delete` only matches rows we own.
+      await supabase.from('follows').delete().eq('follower_id', me).eq('followee_id', userId);
+    },
+
+    unblockUser: async (userId) => {
+      const { error } = await supabase.from('blocks')
+        .delete().eq('blocker_id', me).eq('blocked_id', userId);
+      if (error) throw new Error(error.message);
+      setState(s => ({ ...s, blocked: s.blocked.filter(id => id !== userId) }));
+      // Their posts return on the next load; nothing local can resurrect them.
+    },
+
+    // Irreversible. The RPC deletes the auth user, which cascades to the profile
+    // and every row that belongs to it.
+    deleteAccount: async () => {
+      const { error } = await supabase.rpc('delete_my_account');
+      if (error) throw new Error(friendlyRpcError(error));
+    }
   };
 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;

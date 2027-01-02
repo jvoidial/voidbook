@@ -23,8 +23,11 @@
 //   URL:    https://<project-ref>.supabase.co/functions/v1/stripe-webhook
 //   Events: payment_intent.succeeded
 
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import Stripe from 'https://esm.sh/stripe@16?target=deno';
+// `npm:` specifiers are resolved at deploy time and vendored by the Edge
+// Runtime. The previous `https://esm.sh/...` imports were fetched at cold
+// start, so an esm.sh hiccup turned into WORKER_ERROR on every request.
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import Stripe from 'npm:stripe@16';
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -44,7 +47,7 @@ function serviceClient() {
   return createClient(url, key, { auth: { persistSession: false } });
 }
 
-Deno.serve(async (req) => {
+const handler = async (req: Request): Promise<Response> => {
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
 
   const secret = Deno.env.get('STRIPE_SECRET_KEY');
@@ -87,21 +90,34 @@ Deno.serve(async (req) => {
 
   const intent = event.data.object as Stripe.PaymentIntent;
 
-  // Only a Premium purchase grants the entitlement; a $1 listing charge is
-  // acknowledged and dropped.
-  if (intent.metadata?.product !== PREMIUM_PRODUCT) {
-    return json({ received: true, ignored: 'not_premium', product: intent.metadata?.product ?? null });
-  }
-
   const userId = intent.metadata?.supabase_user_id;
   if (!userId) {
-    // Nothing we can do without a user to grant to. 200 stops Stripe retrying an
-    // event that will never become grantable.
+    // Nothing we can do without a user to record or grant to. 200 stops Stripe
+    // retrying an event that will never become actionable.
     return json({ received: true, ignored: 'no_user' });
   }
 
   const admin = serviceClient();
   if (!admin) return json({ error: 'server_misconfigured', detail: 'SUPABASE_SERVICE_ROLE_KEY not set' }, 500);
+
+  // Record the money before branching on the product. This is the path that
+  // still runs when the app closed before its own confirm call, so without it a
+  // charged customer could be missing from the sales ledger.
+  const { error: ledgerError } = await admin.rpc('record_product_purchase', {
+    p_user_id: userId,
+    p_payment_intent_id: intent.id,
+    p_product: intent.metadata?.product ?? 'unknown',
+    p_amount: intent.amount,
+    p_currency: intent.currency,
+  });
+  // 500 so Stripe retries; the insert is idempotent on the intent id.
+  if (ledgerError) return json({ error: 'purchase_not_recorded', detail: ledgerError.message }, 500);
+
+  // Only a Premium purchase grants the entitlement; a $1 listing charge is
+  // recorded above and needs nothing else.
+  if (intent.metadata?.product !== PREMIUM_PRODUCT) {
+    return json({ received: true, ignored: 'not_premium', product: intent.metadata?.product ?? null });
+  }
 
   // `premium_purchases.payment_intent_id` is the primary key, so a retried
   // delivery is a no-op rather than a second grant. The function returns false
@@ -118,4 +134,15 @@ Deno.serve(async (req) => {
   }
 
   return json({ received: true, premium: true, alreadyGranted: data === false });
+};
+
+Deno.serve(async (req) => {
+  try {
+    return await handler(req);
+  } catch (e) {
+    // An uncaught throw would be reported as an opaque WORKER_ERROR. A 500 is
+    // correct either way (Stripe retries, the client shows an error), but this
+    // response says what actually broke.
+    return json({ error: 'unhandled', detail: String((e as Error)?.message || e) }, 500);
+  }
 });

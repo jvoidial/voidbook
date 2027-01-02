@@ -6,6 +6,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
+import { useApp } from '../context/AppContext';
 import { theme as T } from '../theme';
 
 const MODES = [
@@ -15,17 +16,29 @@ const MODES = [
 
 export default function StartLiveScreen() {
   const nav = useNavigation();
+  const { startLive } = useApp();
   const [title, setTitle] = useState('');
   const [mode, setMode] = useState('video');
+  const [busy, setBusy] = useState(false);
 
-  const go = () => {
+  const go = async () => {
     if (!title.trim()) {
       Alert.alert('Stream title', 'Give your stream a title first.');
       return;
     }
-    // The token is fetched inside LiveRoomScreen so the join flow owns its own
-    // loading and error states.
-    nav.navigate('LiveRoom', { title: title.trim(), mode });
+    if (busy) return;
+    try {
+      setBusy(true);
+      // Registering the stream first is what puts it on the Watch tab; without
+      // the row nobody can find the room. The Daily token is still fetched
+      // inside LiveRoomScreen so the join flow owns its own error states.
+      const room = await startLive(title.trim(), mode);
+      nav.navigate('LiveRoom', { room, title: title.trim(), mode, isHost: true });
+    } catch (e) {
+      Alert.alert('Could not start the stream', e.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -72,9 +85,13 @@ export default function StartLiveScreen() {
           ))}
         </View>
 
-        <TouchableOpacity style={[S.cta, !title.trim() && { opacity: 0.5 }]} disabled={!title.trim()} onPress={go}>
-          <Ionicons name="radio" size={18} color={T.bg} />
-          <Text style={S.ctaT}>Start {mode === 'video' ? 'video' : 'audio'} stream</Text>
+        <TouchableOpacity style={[S.cta, (!title.trim() || busy) && { opacity: 0.5 }]} disabled={!title.trim() || busy} onPress={go}>
+          {busy
+            ? <ActivityIndicator color={T.bg} />
+            : <>
+                <Ionicons name="radio" size={18} color={T.bg} />
+                <Text style={S.ctaT}>Start {mode === 'video' ? 'video' : 'audio'} stream</Text>
+              </>}
         </TouchableOpacity>
       </KeyboardAvoidingView>
     </SafeAreaView>
