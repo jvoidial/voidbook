@@ -152,6 +152,11 @@ publishable key belong to different projects, or one was rotated. Probe
 `401 permission denied for table profiles` for a perfectly valid key, which reads
 exactly like a rejected key.
 
+**"Something went wrong" with a Try again button** — a screen hit an error the app
+could not recover from by itself. Tapping it re-renders the screen; if the error
+comes back, close and reopen sqawk. The line underneath is the exact message, which
+is worth copying into a bug report.
+
 **"The server has sent too many emails in the last hour"** when resetting a
 password — sign-up needs no email, but a reset does, and the server still sends
 through Supabase's built-in sender: a couple of messages an hour for the whole

@@ -31,6 +31,29 @@ import WatchScreen from './screens/WatchScreen';
 // Used by the hidden "Notifications" tab below. The screen existed but was never
 // imported, so the tab rendered an undefined component and crashed on sign-in.
 import NotificationsScreen from './screens/NotificationsScreen';
+import { withScreenBoundary } from './components/ErrorBoundary';
+
+// A screen that throws must not take the tab bar down with it.
+const SafeWelcomeScreen = withScreenBoundary(WelcomeScreen, 'Welcome');
+const SafeSignInScreen = withScreenBoundary(SignInScreen, 'SignIn');
+const SafeSignUpScreen = withScreenBoundary(SignUpScreen, 'SignUp');
+const SafeResetPasswordScreen = withScreenBoundary(ResetPasswordScreen, 'ResetPassword');
+const SafeFeedScreen = withScreenBoundary(FeedScreen, 'Feed');
+const SafeSearchScreen = withScreenBoundary(SearchScreen, 'Search');
+const SafeLocalScreen = withScreenBoundary(LocalScreen, 'Local');
+const SafeMarketplaceScreen = withScreenBoundary(MarketplaceScreen, 'Marketplace');
+const SafeMessagesScreen = withScreenBoundary(MessagesScreen, 'Messages');
+const SafeProfileScreen = withScreenBoundary(ProfileScreen, 'Profile');
+const SafeSettingsScreen = withScreenBoundary(SettingsScreen, 'Settings');
+const SafePostDetailScreen = withScreenBoundary(PostDetailScreen, 'PostDetail');
+const SafeUserProfileScreen = withScreenBoundary(UserProfileScreen, 'UserProfile');
+const SafeHashtagScreen = withScreenBoundary(HashtagScreen, 'Hashtag');
+const SafeSavedScreen = withScreenBoundary(SavedScreen, 'Saved');
+const SafeAdminScreen = withScreenBoundary(AdminScreen, 'Admin');
+const SafeStartLiveScreen = withScreenBoundary(StartLiveScreen, 'StartLive');
+const SafeLiveRoomScreen = withScreenBoundary(LiveRoomScreen, 'LiveRoom');
+const SafeWatchScreen = withScreenBoundary(WatchScreen, 'Watch');
+const SafeNotificationsScreen = withScreenBoundary(NotificationsScreen, 'Notifications');
 
 const Tab = createBottomTabNavigator();
 const RootStack = createNativeStackNavigator();
@@ -50,9 +73,9 @@ const ICONS = {
 function AuthFlow() {
   return (
     <AuthStack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: T.bg } }}>
-      <AuthStack.Screen name="Welcome" component={WelcomeScreen} />
-      <AuthStack.Screen name="SignIn" component={SignInScreen} />
-      <AuthStack.Screen name="SignUp" component={SignUpScreen} />
+      <AuthStack.Screen name="Welcome" component={SafeWelcomeScreen} />
+      <AuthStack.Screen name="SignIn" component={SafeSignInScreen} />
+      <AuthStack.Screen name="SignUp" component={SafeSignUpScreen} />
     </AuthStack.Navigator>
   );
 }
@@ -74,17 +97,17 @@ function MainTabs() {
         return <Ionicons name={focused ? on : off} size={28} color={color} />;
       }
     })}>
-      <Tab.Screen name="Home" component={FeedScreen} />
-      <Tab.Screen name="Search" component={SearchScreen} />
-      <Tab.Screen name="Watch" component={WatchScreen} />
-      <Tab.Screen name="Local" component={LocalScreen} />
-      <Tab.Screen name="Marketplace" component={MarketplaceScreen} />
-      <Tab.Screen name="Messages" component={MessagesScreen} options={{ tabBarBadge: unreadMsgs > 0 ? unreadMsgs : undefined, tabBarBadgeStyle: { backgroundColor: T.accent, color: '#FFF' } }} />
+      <Tab.Screen name="Home" component={SafeFeedScreen} />
+      <Tab.Screen name="Search" component={SafeSearchScreen} />
+      <Tab.Screen name="Watch" component={SafeWatchScreen} />
+      <Tab.Screen name="Local" component={SafeLocalScreen} />
+      <Tab.Screen name="Marketplace" component={SafeMarketplaceScreen} />
+      <Tab.Screen name="Messages" component={SafeMessagesScreen} options={{ tabBarBadge: unreadMsgs > 0 ? unreadMsgs : undefined, tabBarBadgeStyle: { backgroundColor: T.accent, color: '#FFF' } }} />
       
       {/* Hidden Tabs (Accessible via navigation, but not shown on bottom bar) */}
-      <Tab.Screen name="Notifications" component={NotificationsScreen} options={{ tabBarButton: () => null }} />
-      <Tab.Screen name="Profile" component={ProfileScreen} options={{ tabBarButton: () => null }} />
-      <Tab.Screen name="Settings" component={SettingsScreen} options={{ tabBarButton: () => null }} />
+      <Tab.Screen name="Notifications" component={SafeNotificationsScreen} options={{ tabBarButton: () => null }} />
+      <Tab.Screen name="Profile" component={SafeProfileScreen} options={{ tabBarButton: () => null }} />
+      <Tab.Screen name="Settings" component={SafeSettingsScreen} options={{ tabBarButton: () => null }} />
     </Tab.Navigator>
   );
 }
@@ -93,13 +116,13 @@ function Root() {
   return (
     <RootStack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: T.bg } }}>
       <RootStack.Screen name="MainTabs" component={MainTabs} />
-      <RootStack.Screen name="PostDetail" component={PostDetailScreen} />
-      <RootStack.Screen name="UserProfile" component={UserProfileScreen} />
-      <RootStack.Screen name="Hashtag" component={HashtagScreen} />
-      <RootStack.Screen name="Saved" component={SavedScreen} />
-      <RootStack.Screen name="Admin" component={AdminScreen} />
-      <RootStack.Screen name="StartLive" component={StartLiveScreen} options={{ presentation: 'modal' }} />
-      <RootStack.Screen name="LiveRoom" component={LiveRoomScreen} options={{ gestureEnabled: false }} />
+      <RootStack.Screen name="PostDetail" component={SafePostDetailScreen} />
+      <RootStack.Screen name="UserProfile" component={SafeUserProfileScreen} />
+      <RootStack.Screen name="Hashtag" component={SafeHashtagScreen} />
+      <RootStack.Screen name="Saved" component={SafeSavedScreen} />
+      <RootStack.Screen name="Admin" component={SafeAdminScreen} />
+      <RootStack.Screen name="StartLive" component={SafeStartLiveScreen} options={{ presentation: 'modal' }} />
+      <RootStack.Screen name="LiveRoom" component={SafeLiveRoomScreen} options={{ gestureEnabled: false }} />
     </RootStack.Navigator>
   );
 }
@@ -119,7 +142,7 @@ export default function Navigator() {
     return (
       <NavigationContainer theme={navTheme}>
         <AuthStack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: T.bg } }}>
-          <AuthStack.Screen name="ResetPassword" component={ResetPasswordScreen} />
+          <AuthStack.Screen name="ResetPassword" component={SafeResetPasswordScreen} />
         </AuthStack.Navigator>
       </NavigationContainer>
     );

@@ -99,7 +99,7 @@ export default function PostDetailScreen({ route, navigation }) {
               <View style={S.av}>
                 {author.avatar_url
                   ? <Image source={{ uri: author.avatar_url }} style={S.avImg} />
-                  : <Text style={S.avT}>{author.name[0]}</Text>}
+                  : <Text style={S.avT}>{String(author.name || '?')[0].toUpperCase()}</Text>}
               </View>
               <View>
                 <Text style={S.nm}>{author.name}</Text>
@@ -147,7 +147,7 @@ export default function PostDetailScreen({ route, navigation }) {
               <View style={S.cAv}>
                 {u.avatar_url
                   ? <Image source={{ uri: u.avatar_url }} style={S.cAvImg} />
-                  : <Text style={S.cAvT}>{u.name[0]}</Text>}
+                  : <Text style={S.cAvT}>{String(u.name || '?')[0].toUpperCase()}</Text>}
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={S.cName}>{u.name} <Text style={S.cHandle}>{u.handle}</Text></Text>

@@ -133,7 +133,7 @@ export default function MessagesScreen({ route }) {
               keyboardShouldPersistTaps="handled"
               renderItem={({ item }) => (
                 <TouchableOpacity style={S.row} onPress={() => startChat(item.id)}>
-                  <View style={S.av}><Text style={S.avT}>{item.name[0]}</Text></View>
+                  <View style={S.av}><Text style={S.avT}>{String(item.name || '?')[0].toUpperCase()}</Text></View>
                   <View style={{ flex:1 }}>
                     <Text style={S.nm}>{item.name}</Text>
                     <Text style={S.hd}>{item.handle}</Text>
