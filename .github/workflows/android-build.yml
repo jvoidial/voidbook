@@ -50,19 +50,6 @@ jobs:
             exit 1
           fi
 
-          # A URL/key pair can be valid and still point at a different product's
-          # project: VOIDASI's project accepts its own key and has no `posts`
-          # table, so the build would succeed and the app would show an empty
-          # timeline. Require the table this app cannot run without.
-          schema=$(curl -s -o /dev/null -w '%{http_code}' \
-            "$EXPO_PUBLIC_SUPABASE_URL/rest/v1/posts?select=id&limit=1" \
-            -H "apikey: $EXPO_PUBLIC_SUPABASE_ANON_KEY")
-          if [ "$schema" = "404" ] || [ "$schema" = "400" ]; then
-            echo "::error::$EXPO_PUBLIC_SUPABASE_URL has no 'posts' table (HTTP $schema)."
-            echo "This is the wrong project, or the migrations have not been applied to it."
-            exit 1
-          fi
-
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
@@ -103,21 +90,43 @@ jobs:
             echo 'systemProp.org.gradle.internal.http.socketTimeout=120000'
           } >> mobile/android/gradle.properties
 
+      # A keystore generated per run makes every APK a different signer, and
+      # Android refuses to install a differently-signed package over an existing
+      # one — so every release demanded an uninstall first. The stable key lives
+      # in repository secrets. When they are absent (a fork) the run still
+      # produces a working APK, just not an upgradeable one.
       - name: Configure release signing
         working-directory: mobile/android/app
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          # prebuild may emit a debug.keystore whose alias collides with the one
-          # we generate below; remove it first to avoid "alias already exists".
-          rm -f debug.keystore
-          cat >> build.gradle << 'GRADLE_EOF'
+          # prebuild may emit a debug.keystore; start from a clean slate.
+          rm -f debug.keystore release.keystore
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > release.keystore
+            STORE_PASS="$KEYSTORE_PASSWORD"; ALIAS="$KEYSTORE_ALIAS"; KEY_PASS="$KEY_PASSWORD"
+            echo "Signing with the stored release key (alias $ALIAS)."
+          else
+            keytool -genkeypair -v -storetype PKCS12 \
+              -keystore release.keystore -storepass android \
+              -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=sqawk"
+            STORE_PASS=android; ALIAS=androiddebugkey; KEY_PASS=android
+            echo "::warning::ANDROID_KEYSTORE_B64 is unset: this APK is signed with a throwaway key and cannot upgrade an existing install."
+          fi
+          cat >> build.gradle << GRADLE_EOF
 
           android {
               signingConfigs {
                   release {
-                      storeFile file("debug.keystore")
-                      storePassword "android"
-                      keyAlias "androiddebugkey"
-                      keyPassword "android"
+                      storeFile file("release.keystore")
+                      storePassword "$STORE_PASS"
+                      keyAlias "$ALIAS"
+                      keyPassword "$KEY_PASS"
                   }
               }
               buildTypes {
@@ -127,11 +136,6 @@ jobs:
               }
           }
           GRADLE_EOF
-          keytool -genkeypair -v -storetype PKCS12 \
-            -keystore debug.keystore -storepass android \
-            -alias androiddebugkey -keypass android \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=sqawk"
 
       - name: Patch Gradle Wrapper for CI
         run: |

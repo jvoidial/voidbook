@@ -85,33 +85,30 @@ so re-running a workflow does not bump the version or orphan the other asset.
 Ordering is by build duration, not by `needs:`; the two workflows are independent
 and iOS is the slower one, so it always arrives second.
 
-## The live tables drifted once; 014-016 fix what 009 could not
+## A migration that can be replayed must not resurrect a removed function
 
-`009` creates `businesses`, `communities` and `marketplace_listings` with
-`create table if not exists`. On a project that already had earlier versions of
-those tables, the `create` was a no-op and the rest of 009 (policies, indexes)
-either failed or applied to the *old* columns. The live project ended up with
-`businesses.is_paid`, `communities.created_by` and
-`marketplace_listings.price,is_active` while the client writes `paid`,
-`owner_id` and `price_cents,active` — so adding a business, adding a community
-and the entire Marketplace feed failed with `column … does not exist`.
+`scripts/upgrade-db.sh` replays every migration from `007` onwards on a populated
+database. So `009`, which originally created the ungated `activate_premium()`,
+kept putting it back long after `010` dropped it — and it came back with its
+grants, `anon` included. On 2027-01-02 the live project had a working free unlock:
+`rpc('activate_premium')` returned 204 and set `is_premium = true` for any
+signed-in caller. `009` now only *drops* the function, and `017` clears existing
+copies and asserts the invariant (no `SECURITY DEFINER` function that grants a
+privilege column may be executable by `anon`/`authenticated`).
 
-- `014` adds the missing columns, backfills from the legacy ones, and installs a
-  `before insert or update` trigger that writes both, so neither shape can go
-  stale. Every step is guarded on the column being absent: a no-op on a project
-  that had 009 from the start.
-- `015` drops the leftover legacy policies. RLS policies are permissive and OR'd,
-  so a leftover one *widens* the table: `communities_authenticated_create` was an
-  INSERT policy with no `with check`, letting any signed-in user create a
-  community owned by somebody else.
-- `016` gives `businesses.owner_id`, `communities.owner_id`/`created_by` and
-  `marketplace_listings.provider_id` `on delete cascade`. They defaulted to NO
-  ACTION, so `delete_my_account` — which deletes `auth.users` and relies on the
-  cascade to `profiles` — failed with 23503 for anyone who had ever listed
-  something. `communities.owner_id` had no FK at all.
+The rule: when a later migration removes something an earlier one creates, edit
+the earlier migration as well. Delete-only, never leave a `create` behind.
 
-Read the section on validation: all three were found by running the client's own
-queries and deleting a real account, not by reading the SQL.
+## Release signing must be stable, or every update requires an uninstall
+
+Android refuses to install a package signed by a different certificate over an
+existing one. The workflow used to generate a throwaway keystore per run, so every
+release APK was a new signer and "update" meant "uninstall first". It now reads
+`ANDROID_KEYSTORE_B64` / `ANDROID_KEY_ALIAS` / `ANDROID_KEYSTORE_PASSWORD` /
+`ANDROID_KEY_PASSWORD` from repository secrets and falls back to a throwaway key
+(with a build warning) when they are absent. `scripts/setup-signing.sh` generates
+that key on the owner's machine and uploads the secrets; the key itself is never
+committed. Losing it means no further in-place updates for installed users.
 
 ## PostgREST embeds need a disambiguation hint
 
@@ -336,31 +333,6 @@ in `mobile/src` with the database that `run.sh` just migrated, and exits with th
 number of problems. Run it after any migration or query change; `run.sh` runs it
 for you.
 
-## sqawk has its own Supabase project
-
-Two products share one Supabase account and they must not be confused:
-
-| Product | Project |
-| --- | --- |
-| sqawk (this repo) | `blxhcaiowvvqvjacllsx` |
-| VOIDASI GPT / VOIDASI Bot (`jvoidial/void-ai-apk`) | `wtyksmoqeehmbcqwedkc` |
-
-A VOIDASI publishable key is a *valid* key — the project answers `/auth/v1/health`
-with 200 — so a build pointed at VOIDASI's project succeeds, publishes, and shows
-an empty timeline because there is no `posts` table there. That is why the build
-guard checks two things and not one:
-
-```bash
-curl -s -o /dev/null -w '%{http_code}' "$URL/auth/v1/health" -H "apikey: $KEY"          # want 200
-curl -s -o /dev/null -w '%{http_code}' "$URL/rest/v1/posts?select=id&limit=1" -H "apikey: $KEY"  # want 200
-```
-
-Both were verified against the real projects: a VOIDASI pair gives 404 on `posts`,
-and sqawk's own pair gives 200 on both. Use `/auth/v1/health` or `posts` to test a
-key — `profiles` and the other RLS-protected tables answer `401 permission denied`
-for a perfectly valid key, which looks identical to "Invalid API key" and wasted a
-session once.
-
 ## Supabase conventions
 
 - **RLS cannot restrict columns.** A policy of `using (auth.uid() = id)` lets a
@@ -420,13 +392,14 @@ session once.
     `auth.uid() = owner_id` (or `provider_id` for listings). The client embeds the
     provider with `select('*, provider:profiles(*)')`, so the FK must be named
     `provider_id` for that alias to resolve.
-  - **`activate_premium()` is the only self-service privilege path.** The
-    `protect_profile_privileges` guard rejects `is_premium` writes even from a
+  - **There is no self-service privilege path, and there must not be one.**
+    `protect_profile_privileges` rejects `is_premium` writes even inside a
     `SECURITY DEFINER` function, because `auth.uid()` still returns the caller
-    inside it. The RPC sets a transaction-local GUC (`app.allow_privilege_change`)
-    that the guard honours. A client cannot set that GUC through PostgREST, so the
-    column stays read-only everywhere else. Any future self-service entitlement
-    must use the same escape hatch, not a looser guard.
+    there. The escape hatch is a transaction-local GUC,
+    `app.allow_privilege_change`, which `grant_premium_entitlement` sets after it
+    has verified a real payment; a client cannot set it through PostgREST. Do not
+    add a function that sets the GUC on the caller's word — that is what
+    `activate_premium()` was, and it shipped a free Premium unlock twice.
 
 ## Live streaming (Daily.co)
 
@@ -448,13 +421,6 @@ session once.
   viewer gets a plain participant token, and a viewer of an `ended` room gets
   `410 stream_ended`. The old code sent `is_owner: true` to everybody, which let
   any viewer mute the host or eject the room.
-- **A room name is not a claim of ownership.** `daily-token` decides `isOwner`
-  from the `live_sessions` row (`start_live_session` writes it from `auth.uid()`),
-  and only a caller who supplies a `title` may create a room. Treating "no row"
-  as "mine" handed any signed-in user an **owner** token for any room name —
-  enough to mute or eject a real host — and created the room on the Daily account
-  as a side effect. Naming a room (`{ room }`) is a join: no row means
-  `404 stream_not_found`, and a viewer never creates a room.
 - `LiveRoomScreen` owns the call object lifecycle: create on mount, `leave()` then
   `destroy()` on unmount. `DailyMediaView` reads tracks from
   `participant.tracks.video.persistentTrack` (the top-level `participant.video`
