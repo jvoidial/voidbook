@@ -76,7 +76,10 @@ building. So the roles are split:
   `v<major>.<minor>.<patch>` tag, not just `v1.0.*`), then attaches the
   IPA with `softprops/action-gh-release` and the same `tag_name`. It never creates
   a tag. Waiting on the commit — not just "the newest release" — stops a previous
-  version's release being matched.
+  version's release being matched. The search covers every recent release, not only
+  the newest: if a later version's release lands while this job is still building, a
+  newest-only search would never match, would burn its full 30 minutes, and would
+  leave that version published as an APK with no IPA.
 - The iOS workflow needs `permissions: contents: write` for this. It is not
   optional; the asset upload 403s without it.
 
