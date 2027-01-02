@@ -38,6 +38,18 @@ jobs:
             exit 1
           fi
 
+          # Set-but-wrong is the failure this repo actually hit: the keys in the
+          # secrets were rotated, the build kept succeeding, and every installed
+          # app failed every request. Ask the project whether it accepts the key.
+          code=$(curl -s -o /dev/null -w '%{http_code}' \
+            "$EXPO_PUBLIC_SUPABASE_URL/auth/v1/health" \
+            -H "apikey: $EXPO_PUBLIC_SUPABASE_ANON_KEY")
+          if [ "$code" != "200" ]; then
+            echo "::error::$EXPO_PUBLIC_SUPABASE_URL rejected EXPO_PUBLIC_SUPABASE_ANON_KEY (HTTP $code)."
+            echo "The URL and the key must belong to the same Supabase project."
+            exit 1
+          fi
+
       - uses: actions/setup-node@v4
         with:
           node-version: '20'

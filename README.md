@@ -198,6 +198,46 @@ and owns the tag; the iOS workflow waits for a release whose tag points at its o
 commit and then attaches the IPA. Shipping a second time from an already-tagged
 version fails the build rather than overwriting the existing release.
 
+## When the app cannot reach the backend
+
+The build bakes the Supabase URL and publishable key into the bundle, so a wrong
+pair produces an app that installs, opens, and fails every request. The build now
+asks the project whether it accepts the key (`/auth/v1/health`) and fails if it
+does not, because the previous version of this repo shipped a release whose baked
+key had been rotated and nobody could tell from a green build.
+
+If you are holding an APK that shows an empty timeline and cannot sign in:
+
+1. Open the project dashboard, `Project Settings -> API`.
+2. Copy the Project URL and the publishable (`sb_publishable_…`) key **from the
+   same page**, so they cannot belong to different projects.
+3. Check the pair before rebuilding:
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' "$URL/auth/v1/health" -H "apikey: $KEY"
+   ```
+
+   `200` means the app will reach the database; `401` means one of the two is
+   from a different project or was rotated.
+4. Set the three build secrets, then dispatch a build:
+
+   ```bash
+   gh secret set EXPO_PUBLIC_SUPABASE_URL --body "$URL" --repo jvoidial/voidbook
+   gh secret set EXPO_PUBLIC_SUPABASE_ANON_KEY --body "$KEY" --repo jvoidial/voidbook
+   gh secret set EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY --body pk_live_… --repo jvoidial/voidbook
+   gh workflow run android-build.yml --repo jvoidial/voidbook
+   gh workflow run ios-build.yml --repo jvoidial/voidbook
+   ```
+
+5. Apply the migrations to that same project (`supabase db push`) and deploy the
+   edge functions. A build against a database missing `013_post_audience.sql`
+   serves a feed whose audience settings do nothing.
+
+Never paste a `sk_live_…`, `service_role`, `sb_secret_…` or `sbp_…` token into a
+chat, an issue or a commit. They go straight into `supabase secrets set` or
+`gh secret set`. A key that has been posted anywhere public is compromised even if
+the message is later deleted, and must be rolled.
+
 ## Tests
 
 The SQL suites run against a real Postgres with the Supabase surface stubbed
