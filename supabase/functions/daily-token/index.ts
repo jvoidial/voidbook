@@ -110,12 +110,22 @@ const handler = async (req: Request): Promise<Response> => {
     .select('host_id, status')
     .eq('room', roomName)
     .maybeSingle();
-  const isOwner = !session || session.host_id === user.id;
+
+  // Naming a room means joining it; only a caller who supplies a title is
+  // starting one. The distinction decides what a missing row means: a host
+  // whose room is not registered yet is creating it, while a caller naming
+  // somebody else's room is a viewer and gets nothing.
+  const joining = typeof body.room === 'string' && body.room.trim().length > 0;
+  const isOwner = session ? session.host_id === user.id : !joining;
 
   // A viewer is joining a stream that must exist. Minting a token for any room
-  // name would let a caller spin up rooms on the owner's Daily account.
+  // name would let a caller spin up rooms on the owner's Daily account, and an
+  // owner token for any room name would let them mute or eject its real host.
+  if (joining && !session) {
+    return json({ error: 'stream_not_found', detail: 'That live stream does not exist.', room: roomName }, 404);
+  }
   if (!isOwner && session.status === 'ended') {
-    return json({ error: 'stream_ended', room: roomName }, 410);
+    return json({ error: 'stream_ended', detail: 'That live stream has ended.', room: roomName }, 410);
   }
 
   try {
@@ -124,7 +134,10 @@ const handler = async (req: Request): Promise<Response> => {
     let room;
     try {
       room = await daily(`/rooms/${roomName}`, { method: 'GET' }, key);
-    } catch {
+    } catch (e) {
+      // Only a host creates rooms, and only for the name the register gives
+      // them. A viewer rethrowing keeps rooms out of our Daily account.
+      if (!isOwner) throw e;
       room = await daily('/rooms', {
         method: 'POST',
         body: JSON.stringify({
