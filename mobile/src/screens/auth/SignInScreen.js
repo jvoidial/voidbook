@@ -7,7 +7,7 @@ import { theme as T } from '../../theme';
 import { explainError } from '../../lib/supabase';
 
 export default function SignInScreen({ navigation }) {
-  const { signIn, resetPassword } = useAuth();
+  const { signIn, resetPassword, error } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -60,6 +60,9 @@ export default function SignInScreen({ navigation }) {
         <View style={S.head}>
           <Text style={S.title}>Welcome back</Text>
           <Text style={S.sub}>Sign in to your sqawk account.</Text>
+          {/* A recovery link that could not be exchanged leaves its reason here;
+              without this the app just sits on this screen and says nothing. */}
+          {!!error && <Text style={S.err}>{explainError(error)}</Text>}
         </View>
 
         <View style={S.form}>
@@ -130,6 +133,7 @@ const S = StyleSheet.create({
                borderRadius: 16, borderWidth: 1, borderColor: T.border, paddingHorizontal: 14, height: 54 },
   icon: { marginRight: 8 },
   input: { flex: 1, color: T.text, fontSize: 15, paddingVertical: 0 },
+  err: { color: T.danger, fontSize: 13, marginTop: 10, lineHeight: 18 },
   forgot: { alignSelf: 'flex-end', paddingVertical: 2 },
   forgotT: { color: T.link, fontSize: 13, fontWeight: '600' },
   primary: { backgroundColor: T.accent, paddingVertical: 16, borderRadius: 30,

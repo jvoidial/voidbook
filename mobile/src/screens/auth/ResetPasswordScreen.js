@@ -6,13 +6,17 @@ import { useAuth } from '../../context/AuthContext';
 import { theme as T } from '../../theme';
 import { explainError } from '../../lib/supabase';
 
-// Shown when the app is opened from a password-recovery link. The user is
-// already holding a valid session, so this only has to set the new password.
+// Shown when the app is opened from a password-recovery link. A usable link has
+// already produced a session, so this only has to set the new password. An
+// expired or reused link has no session, and says so rather than offering a form
+// that cannot work.
 export default function ResetPasswordScreen() {
-  const { changePassword, signOut, clearRecovery } = useAuth();
+  const { session, error, changePassword, resetPassword, signOut, clearRecovery } = useAuth();
   const [pw1, setPw1] = useState('');
   const [pw2, setPw2] = useState('');
   const [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState('');
+  const [sending, setSending] = useState(false);
 
   const save = async () => {
     if (pw1.length < 6) return Alert.alert('Password too short', 'Use at least 6 characters.');
@@ -28,6 +32,51 @@ export default function ResetPasswordScreen() {
       setBusy(false);
     }
   };
+
+  const resend = async () => {
+    const target = email.trim();
+    if (!target) return Alert.alert('Email required', 'Enter the email on your account.');
+    setSending(true);
+    try {
+      await resetPassword(target);
+      Alert.alert('Check your inbox', `A new reset link is on its way to ${target}. Open it on this phone.`);
+    } catch (e) {
+      Alert.alert('Could not send a new link', explainError(e));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  if (!session) {
+    return (
+      <SafeAreaView style={S.c}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+          <View style={S.head}>
+            <Text style={S.title}>Link expired</Text>
+            <Text style={S.sub}>
+              This reset link has already been used, or it is more than an hour old.
+              Enter your email and we will send a fresh one.
+            </Text>
+            {!!error && <Text style={S.err}>{explainError(error)}</Text>}
+          </View>
+
+          <View style={S.form}>
+            <View style={S.inputWrap}>
+              <Ionicons name="mail-outline" size={18} color={T.muted} style={S.icon} />
+              <TextInput style={S.input} placeholder="Email" placeholderTextColor={T.muted}
+                autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} />
+            </View>
+            <TouchableOpacity style={[S.primary, sending && { opacity: 0.6 }]} disabled={sending} onPress={resend}>
+              <Text style={S.primaryT}>{sending ? 'Sending…' : 'Send a new link'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => { clearRecovery(); signOut(); }} style={S.link}>
+              <Text style={S.linkT}>Back to sign in</Text>
+            </TouchableOpacity>
+          </View>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={S.c}>
@@ -67,7 +116,8 @@ const S = StyleSheet.create({
   c: { flex: 1, backgroundColor: T.bg, padding: 24 },
   head: { marginTop: 48, marginBottom: 32 },
   title: { color: T.text, fontSize: 32, fontWeight: '900' },
-  sub: { color: T.muted, marginTop: 6 },
+  sub: { color: T.muted, marginTop: 6, lineHeight: 20 },
+  err: { color: T.danger, marginTop: 12, fontSize: 13 },
   form: { gap: 14 },
   inputWrap: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.surface,
                borderRadius: 16, borderWidth: 1, borderColor: T.border, paddingHorizontal: 14, height: 54 },
