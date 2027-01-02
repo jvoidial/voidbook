@@ -85,6 +85,34 @@ so re-running a workflow does not bump the version or orphan the other asset.
 Ordering is by build duration, not by `needs:`; the two workflows are independent
 and iOS is the slower one, so it always arrives second.
 
+## The live tables drifted once; 014-016 fix what 009 could not
+
+`009` creates `businesses`, `communities` and `marketplace_listings` with
+`create table if not exists`. On a project that already had earlier versions of
+those tables, the `create` was a no-op and the rest of 009 (policies, indexes)
+either failed or applied to the *old* columns. The live project ended up with
+`businesses.is_paid`, `communities.created_by` and
+`marketplace_listings.price,is_active` while the client writes `paid`,
+`owner_id` and `price_cents,active` — so adding a business, adding a community
+and the entire Marketplace feed failed with `column … does not exist`.
+
+- `014` adds the missing columns, backfills from the legacy ones, and installs a
+  `before insert or update` trigger that writes both, so neither shape can go
+  stale. Every step is guarded on the column being absent: a no-op on a project
+  that had 009 from the start.
+- `015` drops the leftover legacy policies. RLS policies are permissive and OR'd,
+  so a leftover one *widens* the table: `communities_authenticated_create` was an
+  INSERT policy with no `with check`, letting any signed-in user create a
+  community owned by somebody else.
+- `016` gives `businesses.owner_id`, `communities.owner_id`/`created_by` and
+  `marketplace_listings.provider_id` `on delete cascade`. They defaulted to NO
+  ACTION, so `delete_my_account` — which deletes `auth.users` and relies on the
+  cascade to `profiles` — failed with 23503 for anyone who had ever listed
+  something. `communities.owner_id` had no FK at all.
+
+Read the section on validation: all three were found by running the client's own
+queries and deleting a real account, not by reading the SQL.
+
 ## PostgREST embeds need a disambiguation hint
 
 `posts` reaches `profiles` by two paths — the direct `author_id` FK **and** a
