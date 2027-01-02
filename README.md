@@ -202,9 +202,13 @@ version fails the build rather than overwriting the existing release.
 
 The build bakes the Supabase URL and publishable key into the bundle, so a wrong
 pair produces an app that installs, opens, and fails every request. The build now
-asks the project whether it accepts the key (`/auth/v1/health`) and fails if it
-does not, because the previous version of this repo shipped a release whose baked
-key had been rotated and nobody could tell from a green build.
+asks the project whether it accepts the key (`/auth/v1/health`) and whether the
+schema it needs is there (`GET /rest/v1/posts?select=id&limit=1` must not 404), and
+fails if either answer is wrong — a green build proves nothing on its own.
+
+Probe a key against `/auth/v1/health` or `posts`, never against `profiles`: every
+RLS-protected table answers `401 permission denied` for a valid key, which reads
+exactly like a rejected key and sends you looking in the wrong place.
 
 If you are holding an APK that shows an empty timeline and cannot sign in:
 

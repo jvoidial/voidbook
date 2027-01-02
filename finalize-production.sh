@@ -159,9 +159,9 @@ else
 fi
 [ -n "$SUPABASE_ANON_KEY" ] || die "An anon key is required: the app cannot reach Supabase without one."
 
-# The failure this guard exists for: the URL and the key from different projects,
-# or a key that was rotated after the previous build. Everything else in this
-# script then "succeeds" and the app it ships cannot make a single request.
+# The failure this guard exists for: the URL and the key from different projects.
+# Everything else in this script then "succeeds" and the app it ships cannot make a
+# single request. Never probe `profiles`: RLS answers 401 for a valid key too.
 health="$(curl -s -o /dev/null -w '%{http_code}' "$SUPABASE_URL/auth/v1/health" \
   -H "apikey: $SUPABASE_ANON_KEY")"
 [ "$health" = "200" ] || die "$SUPABASE_URL rejected that key (HTTP $health). Use the URL and the publishable key of the same project (Dashboard -> Project Settings -> API)."

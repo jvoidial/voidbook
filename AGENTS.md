@@ -300,8 +300,11 @@ curl -s -o /dev/null -w '%{http_code}' "$URL/auth/v1/health" -H "apikey: $KEY"  
 curl -s -o /dev/null -w '%{http_code}' "$URL/rest/v1/posts?select=id&limit=1" -H "apikey: $KEY"  # want 200
 ```
 
-Both were verified against the real projects: sqawk's baked key gives 401, VOIDASI's
-valid pair gives 404 on `posts`. Either way the build stops instead of shipping.
+Both were verified against the real projects: a VOIDASI pair gives 404 on `posts`,
+and sqawk's own pair gives 200 on both. Use `/auth/v1/health` or `posts` to test a
+key — `profiles` and the other RLS-protected tables answer `401 permission denied`
+for a perfectly valid key, which looks identical to "Invalid API key" and wasted a
+session once.
 
 ## Supabase conventions
 

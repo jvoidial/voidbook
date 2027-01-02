@@ -164,11 +164,16 @@ export function AppProvider({ children }) {
       // without this the failure is invisible: profiles come back empty (every
       // author renders as "Unknown") and Messages looks like it simply has no
       // conversations. Surface the first failure instead of guessing later.
+      // Only the tables every screen needs are fatal. `live_sessions` and
+      // `blocks` arrive in migration 011, and a project that has not run it yet
+      // should lose the Watch tab and blocking — not the whole timeline.
       const failed = [['profiles', profiles], ['posts', posts], ['follows', follows],
         ['bookmarks', bookmarks], ['conversations', convos], ['notifications', notifs],
-        ['comments', comments], ['likes', likes], ['reposts', reposts], ['live', live],
-        ['blocks', blocks]]
+        ['comments', comments], ['likes', likes], ['reposts', reposts]]
         .find(([, r]) => r?.error);
+      for (const [name, result] of [['live', live], ['blocks', blocks]]) {
+        if (result?.error) console.warn(`[sqawk] optional table ${name} unavailable:`, result.error.message);
+      }
       // This used to be a console.warn, so a rejected key rendered as "No posts
       // yet" for every user and there was nothing on screen to say why.
       const failure = failed ? explainError(failed[1].error, failed[0]) : null;
