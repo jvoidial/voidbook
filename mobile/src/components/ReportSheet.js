@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Modal, Alert, ActivityIndicator } from 'react-native';
+import { explainError } from '../lib/supabase';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { theme as T } from '../theme';
@@ -36,7 +37,7 @@ export default function ReportSheet({ visible, onClose, targetKind, targetId }) 
           : 'You have already reported this. We review every report.',
       );
     } catch (e) {
-      Alert.alert('Could not send report', e?.message || 'Please try again.');
+      Alert.alert('Could not send report', explainError(e));
     } finally {
       setBusy(null);
     }
