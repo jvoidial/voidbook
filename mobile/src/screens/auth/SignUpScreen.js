@@ -22,7 +22,19 @@ export default function SignUpScreen({ navigation }) {
     if (password.length < 6) return Alert.alert('Password too short', 'Use at least 6 characters.');
     if (password !== confirm) return Alert.alert('Passwords do not match', 'Please re-enter your password.');
     setBusy(true);
-    try { await signUp({ name, handle: handle || name, email, password }); }
+    try {
+      const data = await signUp({ name, handle: handle || name, email, password });
+      // With email confirmation on — the default — Supabase returns no session,
+      // so the navigator has nothing to switch on and this screen would sit
+      // there looking like the button did nothing.
+      if (!data?.session) {
+        Alert.alert(
+          'Confirm your email',
+          `We sent a confirmation link to ${email.trim()}. Tap it on this phone and you will come straight back into sqawk.`,
+          [{ text: 'OK', onPress: () => navigation.navigate('SignIn') }],
+        );
+      }
+    }
     catch (e) { Alert.alert('Sign up failed', explainError(e)); }
     finally { setBusy(false); }
   };
