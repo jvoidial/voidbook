@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Modal, Alert, ScrollView, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Modal, Alert, ScrollView, ActivityIndicator, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useStripe } from '@stripe/stripe-react-native';
 import { useAuth } from '../context/AuthContext';
@@ -52,8 +52,11 @@ export default function PremiumModal({ visible, onClose }) {
         // entitlement cannot be granted — telling the user it succeeded would be
         // a lie. Point them at the configuration instead.
         Alert.alert(
-          'Payments are not configured',
-          'This build has no Stripe publishable key, so Premium cannot be purchased yet.',
+          Platform.OS === 'web' ? 'Buy Premium in the app' : 'Payments are not configured',
+          Platform.OS === 'web'
+            ? 'Cards are collected by the iOS and Android builds, so Premium is bought there. '
+              + 'Sign in with this same account and it unlocks everywhere.'
+            : 'This build has no Stripe publishable key, so Premium cannot be purchased yet.',
         );
         return;
       }
