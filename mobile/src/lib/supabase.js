@@ -47,6 +47,30 @@ export function explainError(error, table) {
       || lower.includes('timed out')) {
     return 'Cannot reach the server. Check your connection and pull to retry.';
   }
+  if (lower.includes('email not confirmed')) {
+    return 'Confirm your email first — tap the link we sent you, then sign in.';
+  }
+  if (lower.includes('invalid login credentials')) {
+    return 'That email and password do not match an account.';
+  }
+  if (lower.includes('user already registered')) {
+    return 'That email already has an account. Sign in instead.';
+  }
+  if (lower.includes('email rate limit') || error?.error_code === 'over_email_send_rate_limit') {
+    return 'The server has sent too many emails in the last hour. Try again shortly.';
+  }
+  if (lower.includes('email address') && lower.includes('invalid')) {
+    return 'That email address was rejected. Check it for a typo.';
+  }
+  if (lower.includes('password should be at least') || lower.includes('weak password')) {
+    return 'Use at least 6 characters for the password.';
+  }
+  if (lower.includes('for security purposes') || lower.includes('only request this after')) {
+    return 'Too many attempts just now. Wait a few seconds and try again.';
+  }
+  if (lower.includes('signup is disabled') || lower.includes('signups not allowed')) {
+    return 'New sign-ups are closed on this server.';
+  }
   return raw || 'Something went wrong loading this screen.';
 }
 

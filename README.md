@@ -98,7 +98,9 @@ Stated plainly, so nobody hunts for it:
 ## First run
 
 Open the app, then **Sign up** with an email address, a handle and a password.
-Email confirmation is on, so check your inbox — the link returns you to the app.
+Email confirmation is on: the app tells you to check your inbox, and the link in
+that email opens sqawk straight into your new account. If the email does not
+arrive, look in spam, then in *If something does not work* below.
 
 Forgotten password: **Sign in → Forgot password**, which emails a reset link that
 opens the app directly.
@@ -147,6 +149,13 @@ publishable key belong to different projects, or one was rotated. Probe
 `/auth/v1/health` or `posts`, **never** `profiles`: row level security answers
 `401 permission denied for table profiles` for a perfectly valid key, which reads
 exactly like a rejected key.
+
+**No confirmation email arrives** — the server sends sign-up mail through
+Supabase's built-in sender until a real SMTP provider is configured, which is
+capped at a couple of messages per hour and often lands in spam. The alert says
+"the server has sent too many emails in the last hour" when that cap is hit. The
+fix is on the server: add SMTP under *Project Settings → Authentication → SMTP*,
+then raise the rate limit next to it. See [Self-hosting](#self-hosting-the-backend).
 
 **"Could not get a room token"** when going live — the `daily-token` function or
 its `DAILY_API_KEY` secret is missing on the server. See *Self-hosting* below.
