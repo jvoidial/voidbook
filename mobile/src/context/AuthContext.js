@@ -58,11 +58,14 @@ export function AuthProvider({ children }) {
   };
 
   useEffect(() => {
+    // A storage read or a profile fetch that never settles would hold the app on
+    // the loading spinner forever, which is indistinguishable from a dead app.
+    const failsafe = setTimeout(() => setReady(true), 8000);
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session);
       setUser(session?.user ?? null);
-      loadProfile(session?.user?.id).finally(() => setReady(true));
-    });
+      loadProfile(session?.user?.id).finally(() => { clearTimeout(failsafe); setReady(true); });
+    }).catch(() => { clearTimeout(failsafe); setReady(true); });
     const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => {
       setSession(s);
       setUser(s?.user ?? null);
@@ -70,16 +73,20 @@ export function AuthProvider({ children }) {
     });
 
     const handleUrl = async (url) => {
-      const parsed = parseAuthUrl(url);
+      const raw = String(url || '');
+      const parsed = parseAuthUrl(raw);
+      // A reset link has to land on the reset screen even when the token inside
+      // it has expired or was already used, because the alternative is arriving
+      // at Welcome with no message at all — which reads as "the app opened onto
+      // a blank page". The screen below explains an unusable link and offers a
+      // fresh one.
+      if (raw.includes('reset-password') || parsed?.type === 'recovery') setRecovering(true);
       if (!parsed) return;
       if (parsed.error) { setError(parsed.error); return; }
       const { error: e } = parsed.code
         ? await supabase.auth.exchangeCodeForSession(parsed.code)
         : await supabase.auth.setSession({ access_token: parsed.accessToken, refresh_token: parsed.refreshToken });
-      if (e) { setError(e.message); return; }
-      // detectSessionInUrl is false, so GoTrueClient never raises its own
-      // PASSWORD_RECOVERY event here; the link itself is the only signal.
-      if (parsed.type === 'recovery') setRecovering(true);
+      if (e) setError(e.message);
     };
 
     Linking.getInitialURL().then((url) => url && handleUrl(url));
