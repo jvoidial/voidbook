@@ -33,6 +33,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # A build with no Supabase URL or key compiles fine and then ships an app
+      # that says "not configured" to everyone who installs it. Fail here instead:
+      # an absent secret is a build error, not a runtime surprise.
+      - name: Check the required build secrets
+        run: |
+          missing=""
+          [ -n "$EXPO_PUBLIC_SUPABASE_URL" ] || missing="$missing EXPO_PUBLIC_SUPABASE_URL"
+          [ -n "$EXPO_PUBLIC_SUPABASE_ANON_KEY" ] || missing="$missing EXPO_PUBLIC_SUPABASE_ANON_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing Actions secret(s):$missing. Set them with: gh secret set <NAME>"
+            exit 1
+          fi
+
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
