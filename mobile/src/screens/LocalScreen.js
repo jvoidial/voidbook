@@ -65,8 +65,8 @@ export default function LocalScreen() {
       setBusy(true);
 
       // A business listing costs $1. Collect it before inserting so a listing is
-      // never created unpaid. With Stripe unconfigured `skipped` is true and the
-      // listing proceeds, keeping the flow usable in dev builds.
+      // never created unpaid — `skipped` means this build cannot take a card (web,
+      // or no publishable key), and publishing anyway would make the fee optional.
       let paid = false;
       if (tab === 'Businesses') {
         const result = await payForProduct({
@@ -75,6 +75,14 @@ export default function LocalScreen() {
           presentPaymentSheet,
         });
         if (!result.paid && !result.skipped) return; // user cancelled
+        if (result.skipped) {
+          Alert.alert(
+            'Payments are not configured',
+            'This build has no Stripe publishable key, so the $1 listing fee cannot be charged '
+              + 'and the listing was not created.',
+          );
+          return;
+        }
         if (result.paid) {
           // Ask the server to verify the charge before recording it, so `paid`
           // reflects a confirmed payment rather than the sheet's word.
@@ -95,11 +103,7 @@ export default function LocalScreen() {
       if (error) throw error;
       setModal(false);
       await load();
-      if (tab === 'Businesses') {
-        Alert.alert('Listed', paid
-          ? 'Your business is live.'
-          : 'Your business is live, but the listing fee was not charged because this build has no Stripe key.');
-      }
+      if (tab === 'Businesses') Alert.alert('Listed', 'Your business is live.');
     } catch (e) {
       Alert.alert('Could not save', e.message);
     } finally {
