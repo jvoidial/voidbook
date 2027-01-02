@@ -171,26 +171,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Only accept a release whose tag points at this exact commit. Otherwise a
+          # Only accept a release whose tag points at this exact commit, otherwise a
           # previous commit's release would match and the IPA would be attached to
-          # the wrong version.
+          # the wrong version. Searching every recent release, not just the newest:
+          # if a later version's release lands while this job is still building, the
+          # newest one no longer matches and a newest-only search would wait out the
+          # full 30 minutes and give up, stranding this version with an APK and no IPA.
           for i in $(seq 1 60); do
-            tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 \
-              --json tagName,createdAt \
-              --jq '[.[] | select(.tagName | test("^v[0-9]+[.][0-9]+[.][0-9]+$"))] | sort_by(.createdAt) | last | .tagName' || true)
-            if [ -n "$tag" ] && [ "$tag" != "null" ]; then
+            matched=""
+            for tag in $(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 \
+                --json tagName \
+                --jq '.[] | select(.tagName | test("^v[0-9]+[.][0-9]+[.][0-9]+$")) | .tagName' || true); do
               sha=$(git ls-remote origin "refs/tags/$tag" | awk '{print $1}' || true)
               peeled=$(git ls-remote origin "refs/tags/$tag^{}" | awk '{print $1}' || true)
               if [ -n "$peeled" ]; then sha="$peeled"; fi
-              if [ "$sha" = "$GITHUB_SHA" ]; then
-                echo "Attaching the IPA to $tag (points at this commit)."
-                echo "tag=$tag" >> "$GITHUB_OUTPUT"
-                exit 0
-              fi
-              echo "Newest release $tag is for ${sha:0:7}, not this commit (${GITHUB_SHA:0:7}); waiting…"
-            else
-              echo "No release yet (attempt $i/60); waiting 30s…"
+              if [ "$sha" = "$GITHUB_SHA" ]; then matched="$tag"; break; fi
+            done
+            if [ -n "$matched" ]; then
+              echo "Attaching the IPA to $matched (points at this commit)."
+              echo "tag=$matched" >> "$GITHUB_OUTPUT"
+              exit 0
             fi
+            echo "No release points at ${GITHUB_SHA:0:7} yet (attempt $i/60); waiting 30s…"
             sleep 30
           done
           echo "::warning::No release for this commit appeared within 30 minutes; the IPA is available as a build artifact only."

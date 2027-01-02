@@ -1,7 +1,6 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 import { theme as T } from '../../theme';
 
 export default function WelcomeScreen({ navigation }) {
@@ -9,7 +8,7 @@ export default function WelcomeScreen({ navigation }) {
     <SafeAreaView style={S.c}>
       <View style={S.top}>
         <View style={S.logoBox}>
-          <Ionicons name="cube" size={56} color={T.accent} />
+          <Image source={require('../../../assets/raven.png')} style={S.logo} resizeMode="contain" accessibilityLabel="sqawk" />
         </View>
         <Text style={S.brand}>sqawk</Text>
         <Text style={S.tag}>The blackest social layer.</Text>
@@ -32,6 +31,7 @@ export default function WelcomeScreen({ navigation }) {
 const S = StyleSheet.create({
   c: { flex: 1, backgroundColor: T.bg, padding: 24, justifyContent: 'space-between' },
   top: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  logo: { width: 68, height: 68 },
   logoBox: { width: 112, height: 112, borderRadius: 32, borderWidth: 2, borderColor: T.accent,
              alignItems: 'center', justifyContent: 'center', marginBottom: 24,
              backgroundColor: T.surface },
