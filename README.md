@@ -97,10 +97,12 @@ Stated plainly, so nobody hunts for it:
 
 ## First run
 
-Open the app, then **Sign up** with an email address, a handle and a password.
-Email confirmation is on: the app tells you to check your inbox, and the link in
-that email opens sqawk straight into your new account. If the email does not
-arrive, look in spam, then in *If something does not work* below.
+Open the app, then **Sign up** with a name, a handle, an email address and a
+password. That is the whole process — the account works immediately, there is no
+confirmation email to wait for, and you land in the timeline ready to post.
+
+The email address is not verified at sign-up, so treat it as a display detail
+rather than a proof of identity. Handles are unique.
 
 Forgotten password: **Sign in → Forgot password**, which emails a reset link that
 opens the app directly.
@@ -150,12 +152,12 @@ publishable key belong to different projects, or one was rotated. Probe
 `401 permission denied for table profiles` for a perfectly valid key, which reads
 exactly like a rejected key.
 
-**No confirmation email arrives** — the server sends sign-up mail through
-Supabase's built-in sender until a real SMTP provider is configured, which is
-capped at a couple of messages per hour and often lands in spam. The alert says
-"the server has sent too many emails in the last hour" when that cap is hit. The
-fix is on the server: add SMTP under *Project Settings → Authentication → SMTP*,
-then raise the rate limit next to it. See [Self-hosting](#self-hosting-the-backend).
+**"The server has sent too many emails in the last hour"** when resetting a
+password — sign-up needs no email, but a reset does, and the server still sends
+through Supabase's built-in sender: a couple of messages an hour for the whole
+project, often into spam. Add SMTP under *Project Settings → Authentication →
+SMTP* and raise the rate limit beside it; that also makes confirmation emails
+available again if you want them. See [Self-hosting](#self-hosting-the-backend).
 
 **"Could not get a room token"** when going live — the `daily-token` function or
 its `DAILY_API_KEY` secret is missing on the server. See *Self-hosting* below.

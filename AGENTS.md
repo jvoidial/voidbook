@@ -126,16 +126,27 @@ The same trap breaks `SearchScreen` and the feed; a failed embed returns
 `{ data: null, error }` rather than throwing, so it reads as "no posts" /
 "Unknown" instead of an error.
 
-## Sign-up needs mail, and the built-in sender cannot deliver it
+## Sign-up is open to the world, so it does not use email at all
 
-`mailer_autoconfirm` is `false`, so every new account needs a confirmation email.
-With no custom SMTP there is only Supabase's shared sender, and
-`rate_limit_email_sent` caps it at **2 per hour for the whole project**: the third
-sign-up in an hour is refused with `429 over_email_send_rate_limit` and no account
-is created at all. That is what a live probe found on 2027-01-02, so treat "sign-up
-works" as "sign-up works twice an hour" until SMTP is configured. Either add SMTP
-and raise the limit, or turn confirmation off deliberately — do not raise the limit
-alone, since it just pushes more mail through a sender that is already throttled.
+`mailer_autoconfirm` is **true**: signing up returns a session immediately and no
+confirmation mail is sent. That is deliberate, because there is no custom SMTP here
+and the built-in sender is capped at **2 messages an hour for the whole project** —
+the third sign-up in an hour used to be refused with
+`429 over_email_send_rate_limit`, and no account was created. The Management API
+refuses to raise that limit without SMTP: *"Custom SMTP required to configure
+SMTP_SENDER_NAME or RATE_LIMIT_EMAIL_SENT."* So the choice is confirmation-with-mail
+(two users an hour) or instant sign-up with unverified addresses. The project runs
+the second.
+
+What that costs: an address is not proven to belong to the person who typed it, so
+"email" is a display string, not an identity. Handles are still unique and the
+privilege columns are still guarded, so this does not hand out any authority.
+
+Password reset is the remaining casualty: `resetPasswordForEmail` needs mail, so it
+hits the same 2-per-hour cap and usually answers `429`. Adding SMTP and then raising
+`rate_limit_email_sent` beside it fixes reset, and would let confirmation be turned
+back on — at which point `SignUpScreen`'s "confirm your email" branch becomes live
+again instead of dead code.
 
 The client half matters too: with confirmation on, `signUp` returns **no session**,
 so nothing switches the navigator over and the form sits there looking like the
