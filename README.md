@@ -237,18 +237,25 @@ If you are holding an APK that shows an empty timeline and cannot sign in:
    build against a database missing `013_post_audience.sql` serves a feed whose
    audience settings do nothing.
 
-   Without a CLI login you can apply the entire schema in one paste — the
-   migrations are ordered numbers and idempotent, and the concatenation has been
-   verified to apply to an empty database as a single script:
+   A client key cannot run DDL — PostgREST has no path to it, and a `sb_secret_…`
+   key does not change that — so this needs a Management API token, a database
+   connection string, or the SQL editor. `scripts/upgrade-db.sh` takes the first
+   two, works out what is pending, applies it, and reads the tables back:
+
+   ```bash
+   ./scripts/upgrade-db.sh --dsn 'postgresql://…'                      # connection string
+   ./scripts/upgrade-db.sh --pat sbp_… --ref <project> --deploy-functions
+   ```
+
+   By hand, in the SQL editor: `cat supabase/migrations/*.sql` has been verified to
+   apply to an empty database as one script.
 
    ```bash
    cat supabase/migrations/*.sql > /tmp/sqawk-schema.sql
    ```
 
-   Open the project's SQL editor, paste that file, run it once. Then deploy the
-   functions with `supabase functions deploy <name>` (or the dashboard's function
-   editor). `select id, name from storage.buckets` should list `avatars` and
-   `post-media` afterwards — that is migration 005 doing its job.
+   `select id, name from storage.buckets` should list `avatars` and `post-media`
+   afterwards — that is migration 005 doing its job.
 
 Never paste a `sk_live_…`, `service_role`, `sb_secret_…` or `sbp_…` token into a
 chat, an issue or a commit. They go straight into `supabase secrets set` or
