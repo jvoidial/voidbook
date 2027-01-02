@@ -7,7 +7,12 @@ The app ships as **sqawk**, a strict black-and-white social client.
 
 - `mobile/` — the app. `mobile/src/` holds `screens/`, `components/`, `context/`, `lib/`.
 - `mobile/src/screens/auth/` — Welcome, SignIn, SignUp, ResetPassword.
-- `supabase/migrations/` — numbered, idempotent SQL. Apply in order in the SQL editor.
+- `supabase/migrations/` — numbered SQL, applied in order. Every migration from
+  `007` on is written to be re-runnable; `001` is **not** — it creates the base
+  tables with a bare `create table`, so replaying it against a populated database
+  dies on `relation "profiles" already exists`. `scripts/upgrade-db.sh` therefore
+  checks `to_regclass('public.profiles')` first and replays `007` onwards on a
+  populated project, everything on an empty one.
 - `supabase/functions/daily-token/` — Deno edge function that mints Daily.co room
   tokens. Deploy with `supabase functions deploy daily-token` after
   `supabase secrets set DAILY_API_KEY=...`.
