@@ -158,24 +158,12 @@ begin
   return new;
 end $$;
 
--- Activates premium for the caller. Idempotent. The payment provider is not
--- wired yet, so this grants the entitlement directly; when a real provider is
--- added, gate this call behind a verified webhook or server-side check.
-create or replace function public.activate_premium()
-returns void language plpgsql security definer set search_path = public as $$
-begin
-  if auth.uid() is null then
-    raise exception 'not_authenticated' using hint = 'Sign in before subscribing.';
-  end if;
-
-  perform set_config('app.allow_privilege_change', 'on', true);
-
-  update public.profiles
-     set is_premium = true
-   where id = auth.uid();
-end $$;
-
-revoke all on function public.activate_premium() from public;
-grant execute on function public.activate_premium() to authenticated;
+-- This migration used to create `activate_premium()`: a grant with no payment
+-- behind it, callable by any signed-in user. 010 removed it, but this file is
+-- replayed by scripts/upgrade-db.sh on populated databases, so leaving the
+-- `create` here re-opened the hole on every replay — which is exactly what was
+-- found on the live project on 2027-01-02. The definition is gone; the drop
+-- below keeps a replayed 009 safe on a database that still carries the old copy.
+drop function if exists public.activate_premium();
 
 notify pgrst, 'reload schema';

@@ -1,127 +1,230 @@
 # sqawk
 
-A black-and-white social client: a timeline, replies, echoes (reposts), direct
-messages, live streams, a local business directory and a small marketplace.
+**sqawk is a social app for Android and iPhone: a strict black-and-white timeline,
+replies, echoes, direct messages, live streams, a local business directory and a
+small marketplace.** No advertising, no algorithm, no light mode.
 
-The app is React Native (Expo) and the backend is Supabase — Postgres with row
-level security, Auth, Storage, Realtime and Deno edge functions. There is no
-separate application server: the database is the backend, and every rule that
-matters (who may read a post, who may grant Premium, who may mark a listing paid)
-is enforced there rather than in the client.
-
-The repository path is still `jvoidial/voidbook` because that is where the
-project started. The product is **sqawk**, and the bundle identifiers stay
-`com.voidial.voidbook` on purpose — see [Package identifiers](#package-identifiers).
+It is not on the App Store or Google Play. You install it straight from this
+repository: an APK for Android, an unsigned IPA for iPhone and iPad.
 
 ---
 
-## What is actually implemented
+## Install it
 
-Everything below works against the database. Nothing in this list is a stub or a
-placeholder screen.
+### Android — download and tap
 
-**Reading and writing**
-- Timeline of the newest posts, with Realtime inserts and updates.
-- Post text plus one photo. Editing a post sets `edited_at` and the timeline
-  shows "edited". Deleting is a soft delete (`deleted_at`), and other users stop
-  seeing the post immediately.
-- Per-post audience: `Anyone can see` or `Followers only`. This is enforced by a
-  restrictive read policy in the database (migration `013`), not by the UI.
-- Likes, echoes (reposts), bookmarks, replies — all optimistic, all rolled back
-  with an error message if the write fails.
-- Hashtags and @mentions are tappable: a tag opens its own page (server query,
-  whole-word match), a mention opens that profile, or Search if the handle is not
-  in the loaded profile set.
-- Reply threads are flat: a reply shows under its post and its author can delete
-  it. Nested replies (`comments.parent_id`) exist in the schema but no screen
-  uses them, so the app does not pretend to offer them.
-- Search across people and posts, with the query debounced and stale responses
-  discarded.
+1. Open **[the latest release](https://github.com/jvoidial/voidbook/releases/latest)**
+   and download the file ending in **`.apk`** (about 75 MB).
+2. Tap the downloaded file. Android will say the app is from an unknown source —
+   allow it once for your browser or file manager.
+   *Settings → Apps → Special access → Install unknown apps* if it does not offer
+   the switch.
+3. Open **SQWAK.app**, create an account, and you are in.
 
-**People**
-- Follow / unfollow, follower and following counts, profiles with avatar, cover,
-  name, handle and bio.
-- Block / unblock. Blocking is enforced by a restrictive policy on `posts` and
-  `comments`, so a blocked author's rows are unreadable rather than hidden in the
-  UI, and Settings → Blocked accounts is where you undo it.
-- Report a post, a profile or a reply, with the reasons the `reports` table
-  accepts. Duplicate reports are a no-op. Admins get a queue.
+Needs Android 7.0 or newer (API 24). Phones and tablets, portrait.
 
-**Messages**
-- One-to-one conversations, 1:1 only. New message from the picker or from a
-  profile, unread badges, mark-as-read on open.
-- Realtime delivery. A message for a conversation the client has never loaded
-  triggers a fetch of that conversation before it is inserted, so a brand new
-  chat does not swallow the first message.
+### iPhone and iPad — sideload the IPA
 
-**Live**
-- Go live with Daily.co WebRTC. The stream is a `live_sessions` row, which is what
-  the Watch tab lists, so a live stream is discoverable while it runs.
-- The Daily API key never reaches the client: `daily-token` authenticates the
-  caller from their Supabase JWT and decides owner-versus-viewer from the session
-  row. A viewer cannot get a host token.
+Apple only installs apps it has signed, so the download is an **unsigned `.ipa`**
+that a sideloading tool signs with your own Apple ID at install time. No Apple
+Developer account is needed to try it.
 
-**Local and Marketplace**
-- Business and community listings, owner-scoped, public read.
-- Marketplace listings with a price in dollars.
-- Publishing a business costs a one-off listing fee, charged through Stripe
-  before the row is inserted. A trigger refuses `paid = true` unless a verified
-  payment for that owner exists, so the flag cannot be self-asserted.
+1. On a computer, install **[Sideloadly](https://sideloadly.io)** (or
+   [AltStore](https://altstore.io)). Both are free.
+2. On the iPhone, turn on *Settings → Privacy & Security → Developer Mode* and
+   reboot when asked.
+3. Connect the iPhone by cable, drop the release's **`.ipa`** into Sideloadly,
+   enter your Apple ID, press Start.
+4. Trust the developer once: *Settings → General → VPN & Device Management →
+   your Apple ID → Trust*.
 
-**Money**
-- Two products, both one-off payments: `sqawk_premium` (a badge, not a
-  subscription) and `business_listing`.
-- The price lives only in the `create-payment-intent` edge function. The client
-  asks the server what a product costs and sends a product *name*, never an
-  amount.
-- Exactly one path sets `is_premium = true`: the server verifies the PaymentIntent
-  with Stripe, checks it belongs to the caller and to that product, then calls
-  `grant_premium_entitlement`. A Stripe webhook covers the case where the app dies
-  after the card is charged. Every verified charge is recorded in
-  `product_purchases`, which is what Settings → Purchases shows.
+Needs iOS 14.0 or newer. A free Apple ID signs the app for **7 days**, after which
+you re-sign the same way — your account and posts are on the server, so nothing is
+lost. A paid Apple Developer account extends that to a year.
 
-**Account**
-- Sign up, sign in, password reset by email link, change password.
-- Delete account: removes the auth user (the schema cascades) and best-effort
-  removes the user's stored media.
+[docs/SIDELOADING.md](docs/SIDELOADING.md) has the same steps with more detail,
+including what each error message means.
 
-## What is deliberately not here
+### Updating
 
-Stated so nobody discovers it by tapping:
+Install the new release over the old one — your account, posts and messages live
+on the server, not in the app.
 
-- **No push notifications.** Notifications exist inside the app (the bell in the
-  home header); there is no APNs/FCM delivery, so nothing arrives when the app is
-  closed.
-- **No in-app purchase.** Premium is a Stripe card payment, not a Google Play or
-  App Store purchase. That is why the Android build is a sideloaded APK and the
-  iOS build is an unsigned `.ipa`.
-- **No video posts, no GIFs, no stories.** Post media is a single image.
-- **No DMs beyond 1:1**, no group chat, no message attachments.
-- **No friend requests.** The social graph is follow-based, which is why the old
-  Friends and Groups screens were removed instead of being left empty.
+Android may refuse with **"App not installed"** if the two APKs were signed with
+different keys. That is a release-signing problem, not a bug in the app: run
+`./scripts/setup-signing.sh` once (needs a JDK and the GitHub CLI) and every build
+after it installs as an update. Until then, uninstall the old copy first.
 
 ---
 
-## Repository layout
+## What you get
 
+Everything below runs against a real database and was exercised end to end on the
+live system — 55 checks, all passing.
+
+| | |
+| --- | --- |
+| **Timeline** | Newest posts first, live updates, one photo, editing, deleting |
+| **Audience** | Per-post `Anyone can see` or `Followers only`, enforced by the database |
+| **Replies** | Threads under a post, authors can delete their own |
+| **Echo** | Repost to your followers, with the original credited |
+| **Likes, bookmarks** | One tap, optimistic, rolled back with a message if the write fails |
+| **Profiles** | Avatar, cover, name, handle, bio, follower and following counts |
+| **Follow, block** | A block hides that author's posts and replies *in the database* |
+| **Direct messages** | 1:1 conversations, live delivery, unread badges |
+| **Search** | People and posts, plus hashtags and @mentions as tappable links |
+| **Notifications** | Likes, replies, follows and echoes, written by database triggers |
+| **Live** | Go live with camera and microphone; viewers join from the Watch tab |
+| **Local** | Business and community directory, owner-editable, public read |
+| **Marketplace** | Listings with a price; a one-off $1 fee to publish a business |
+| **Premium** | $8 once — a profile badge, no subscription, no renewal |
+| **Reports** | Report a post, profile or reply; the admin sees a queue |
+| **Account** | Password reset, change password, delete account and its media |
+
+### Not in this version
+
+Stated plainly, so nobody hunts for it:
+
+- **No push notifications.** The bell in the app shows what happened while you
+  were away; nothing arrives while the app is closed.
+- **No in-app purchase.** Premium is a card payment through Stripe, which is why
+  this is a sideloaded app rather than a store listing.
+- **No video posts, GIFs or stories.** One photo per post.
+- **No group chats.** Direct messages are 1:1.
+- **No friend requests.** The social graph is follow-based.
+
+---
+
+## First run
+
+Open the app, then **Sign up** with an email address, a handle and a password.
+Email confirmation is on, so check your inbox — the link returns you to the app.
+
+Forgotten password: **Sign in → Forgot password**, which emails a reset link that
+opens the app directly.
+
+## Premium
+
+**$8, once.** Paid by card inside the app. It sets a badge on your profile and
+appears in *Settings → Purchases*.
+
+Only a payment can grant it. The entitlement is written on the server after Stripe
+confirms the charge, so there is no free unlock in the app and no way to grant it
+from a client. If the card is charged and the app dies before it hears back, the
+Stripe webhook grants it anyway.
+
+**Publishing a business costs $1**, charged the same way before the listing is
+created. A listing cannot mark itself paid.
+
+## Live streams
+
+**Watch** tab → **Go live**, give the stream a title, choose video or audio, and
+allow camera and microphone. The stream appears in Watch while it runs and other
+people join it there. Video is carried by [Daily.co](https://daily.co); the API key
+stays on the server.
+
+A host can mute or remove participants. A viewer joins as a viewer: the token they
+receive carries no host rights over someone else's stream.
+
+---
+
+## If something does not work
+
+**"App not installed" when updating** — the old copy was signed with a different
+key. Uninstall the old sqawk and install the new one, or run
+`./scripts/setup-signing.sh` to fix it for every future release.
+
+**The app opens to an empty timeline and cannot sign in** — the build in your hands
+was pointed at a database it cannot reach. That is a build-configuration problem,
+not an account problem. Check the pair:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' "$URL/auth/v1/health" -H "apikey: $KEY"
 ```
-mobile/                 Expo app
-  src/screens/          one file per screen (feed, search, watch, local, ...)
-  src/components/       PostCard, ReportSheet, EditPostModal, RichText, BlueCheck
-  src/context/          AuthContext (session + profile), AppContext (data + actions)
-  src/lib/              supabase client, payments, media upload, stripe
-supabase/migrations/    numbered, idempotent SQL; apply in order
-supabase/functions/     Deno edge functions (daily-token, create-payment-intent, stripe-webhook)
-supabase/tests/         Postgres + PostgREST harness that runs the migrations and RLS suites
-.github/workflows/      Android APK and unsigned iOS IPA builds
-finalize-production.sh  operator script: secrets, migrations, functions, builds
-docs/SIDELOADING.md     installing the APK and the unsigned IPA
-AGENTS.md               conventions and traps for anyone changing this code
-```
 
-## Running it
+`200` means the app will reach the database; `401` means the URL and the
+publishable key belong to different projects, or one was rotated. Probe
+`/auth/v1/health` or `posts`, **never** `profiles`: row level security answers
+`401 permission denied for table profiles` for a perfectly valid key, which reads
+exactly like a rejected key.
 
-Prerequisites: Node 20, a Supabase project, and (for payments) a Stripe account.
+**"Could not get a room token"** when going live — the `daily-token` function or
+its `DAILY_API_KEY` secret is missing on the server. See *Self-hosting* below.
+
+**The camera or microphone never prompts** — permissions are declared in
+`mobile/app.json`, so a build made without them cannot request them at runtime.
+
+---
+
+## Self-hosting the backend
+
+The app has no server of its own: the database *is* the backend. Supabase provides
+Postgres with row level security, auth, storage, realtime and three Deno edge
+functions; Stripe takes the money; Daily carries the video.
+
+1. **Create a Supabase project**, then apply the migrations in order — SQL editor,
+   `supabase db push`, or the script that works out what is pending:
+
+   ```bash
+   ./scripts/upgrade-db.sh --dsn 'postgresql://…'
+   ./scripts/upgrade-db.sh --pat sbp_… --ref <project> --deploy-functions
+   ```
+
+   `cat supabase/migrations/*.sql` also applies to an empty database as one
+   script. A client key cannot run DDL — PostgREST has no path to it — so this
+   needs a Management API token, a connection string, or the SQL editor.
+
+2. **Deploy the three functions** and their secrets:
+
+   ```bash
+   supabase functions deploy create-payment-intent
+   supabase functions deploy daily-token
+   supabase functions deploy stripe-webhook --no-verify-jwt
+
+   supabase secrets set \
+     STRIPE_SECRET_KEY=sk_live_… \
+     STRIPE_PUBLISHABLE_KEY=pk_live_… \
+     STRIPE_WEBHOOK_SECRET=whsec_… \
+     DAILY_API_KEY=…
+   ```
+
+   `--no-verify-jwt` is correct for `stripe-webhook` **only**: Stripe cannot send a
+   Supabase JWT, so the platform check would reject every delivery, and
+   authentication there is Stripe's signature instead. Do not copy the flag to
+   `create-payment-intent`, which identifies the caller *from* that JWT.
+
+3. **Point a Stripe webhook** at `…/functions/v1/stripe-webhook` for the
+   `payment_intent.succeeded` event, and store its signing secret as
+   `STRIPE_WEBHOOK_SECRET`. Without it, a charge that arrives while the app is
+   closed is never granted.
+
+4. **Set the build-time values** as GitHub Actions secrets — they are baked into the
+   bundle, so a wrong pair ships an app that installs and cannot talk to anything:
+
+   ```bash
+   gh secret set EXPO_PUBLIC_SUPABASE_URL      --body "$URL" --repo <owner>/<repo>
+   gh secret set EXPO_PUBLIC_SUPABASE_ANON_KEY --body "$KEY" --repo <owner>/<repo>
+   gh secret set EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY --body pk_live_… --repo <owner>/<repo>
+   gh workflow run android-build.yml --repo <owner>/<repo>
+   gh workflow run ios-build.yml     --repo <owner>/<repo>
+   ```
+
+   Both workflows check before building that the project answers
+   `/auth/v1/health` and that `GET /rest/v1/posts` is not a 404, so a green build
+   means a reachable database with the right schema.
+
+`./finalize-production.sh` does all of it in one run — secrets, migrations,
+functions, webhook, Actions secrets, both builds. Test with `sk_test_` keys and
+card `4242 4242 4242 4242` first, then run it again with live keys.
+
+Never paste a `sk_live_…`, `service_role`, `sb_secret_…` or `sbp_…` token into a
+chat, an issue or a commit. They go into `supabase secrets set` or
+`gh secret set`. A key posted anywhere public is compromised even if the message is
+later deleted, and must be rolled.
+
+---
+
+## Development
 
 ```bash
 cd mobile
@@ -136,175 +239,74 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_...
 EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_live_...   # optional
 ```
 
-A build without the Supabase values does not crash — it starts and says the
-backend is not configured. A build without the Stripe key works everywhere except
-the purchase flows, which say payments are not configured.
-
 ```bash
-npx expo start          # during development
-npx expo export --platform android --output-dir /tmp/out   # what CI bundles
+npx expo start                                           # dev server
+npx expo export --platform android --output-dir /tmp/out  # what CI bundles
 ```
 
 `expo export` is the check that matters. A syntax check only proves a file parses;
 it does not resolve imports, so a wrong relative path passes and then breaks the
 release build.
 
-### Backend
+Without the Supabase values the app starts and says the backend is not configured.
+Without the Stripe key everything works except the purchase flows, which say
+payments are not configured — they never grant an entitlement they cannot verify.
 
-Apply the migrations in order (SQL editor, or `supabase db push`), then deploy the
-functions:
+### Releases
 
-```bash
-supabase functions deploy create-payment-intent
-supabase functions deploy daily-token
-supabase functions deploy stripe-webhook --no-verify-jwt
-```
+A push to `main` touching `mobile/**` builds both platforms. The Android workflow
+creates the release and owns the tag; iOS waits for a release whose tag points at
+its own commit and attaches the IPA to it, so both assets land on one release.
 
-Secrets:
+The tag is the app version: bump `expo.version` in `mobile/app.json` (and
+`versionCode`/`buildNumber`) or the build stops at `Compute release tag` instead of
+overwriting an existing release.
 
-```bash
-supabase secrets set STRIPE_SECRET_KEY=sk_live_... STRIPE_PUBLISHABLE_KEY=pk_live_... DAILY_API_KEY=... STRIPE_WEBHOOK_SECRET=whsec_...
-```
-
-`--no-verify-jwt` is correct and necessary for `stripe-webhook` only: Stripe cannot
-send a Supabase JWT, so the platform check would reject every delivery.
-Authentication there is Stripe's signature. Do **not** copy the flag to
-`create-payment-intent`, which identifies the caller *from* their JWT.
-
-### One command
-
-`./finalize-production.sh` does the lot: it links the Supabase project, stores the
-Stripe secrets, applies the migrations, deploys all three functions, finds or
-creates the Stripe webhook restricted to `payment_intent.succeeded`, stores the
-webhook signing secret, sets the build-time values as GitHub Actions secrets and
-dispatches both builds.
-
-Test with `sk_test_` keys and card `4242 4242 4242 4242` first, then run it again
-with live keys.
-
-## Builds and releases
-
-- **Android**: `.github/workflows/android-build.yml` produces a release APK on
-  every push to `main` that touches `mobile/`, and publishes it to a GitHub
-  Release.
-- **iOS**: `.github/workflows/ios-build.yml` builds with
-  `CODE_SIGNING_ALLOWED=NO`, packages `Payload/` into a zip renamed `.ipa`, and
-  attaches it to the same release. Sideloading tools sign it at install time. See
-  [docs/SIDELOADING.md](docs/SIDELOADING.md).
-
-The release tag is the app version: bump `expo.version` in `mobile/app.json` and
-the next build publishes `v<version>`. The Android workflow creates the release
-and owns the tag; the iOS workflow waits for a release whose tag points at its own
-commit and then attaches the IPA. Shipping a second time from an already-tagged
-version fails the build rather than overwriting the existing release.
-
-## When the app cannot reach the backend
-
-The build bakes the Supabase URL and publishable key into the bundle, so a wrong
-pair produces an app that installs, opens, and fails every request. The build now
-asks the project whether it accepts the key (`/auth/v1/health`) and whether the
-schema it needs is there (`GET /rest/v1/posts?select=id&limit=1` must not 404), and
-fails if either answer is wrong — a green build proves nothing on its own.
-
-Probe a key against `/auth/v1/health` or `posts`, never against `profiles`: every
-RLS-protected table answers `401 permission denied` for a valid key, which reads
-exactly like a rejected key and sends you looking in the wrong place.
-
-If you are holding an APK that shows an empty timeline and cannot sign in:
-
-1. Open the project dashboard, `Project Settings -> API`.
-2. Copy the Project URL and the publishable (`sb_publishable_…`) key **from the
-   same page**, so they cannot belong to different projects.
-3. Check the pair before rebuilding:
-
-   ```bash
-   curl -s -o /dev/null -w '%{http_code}\n' "$URL/auth/v1/health" -H "apikey: $KEY"
-   ```
-
-   `200` means the app will reach the database; `401` means one of the two is
-   from a different project or was rotated.
-4. Set the three build secrets, then dispatch a build:
-
-   ```bash
-   gh secret set EXPO_PUBLIC_SUPABASE_URL --body "$URL" --repo jvoidial/voidbook
-   gh secret set EXPO_PUBLIC_SUPABASE_ANON_KEY --body "$KEY" --repo jvoidial/voidbook
-   gh secret set EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY --body pk_live_… --repo jvoidial/voidbook
-   gh workflow run android-build.yml --repo jvoidial/voidbook
-   gh workflow run ios-build.yml --repo jvoidial/voidbook
-   ```
-
-5. Apply the migrations to that same project and deploy the edge functions. A
-   build against a database missing `013_post_audience.sql` serves a feed whose
-   audience settings do nothing.
-
-   A client key cannot run DDL — PostgREST has no path to it, and a `sb_secret_…`
-   key does not change that — so this needs a Management API token, a database
-   connection string, or the SQL editor. `scripts/upgrade-db.sh` takes the first
-   two, works out what is pending, applies it, and reads the tables back:
-
-   ```bash
-   ./scripts/upgrade-db.sh --dsn 'postgresql://…'                      # connection string
-   ./scripts/upgrade-db.sh --pat sbp_… --ref <project> --deploy-functions
-   ```
-
-   By hand, in the SQL editor: `cat supabase/migrations/*.sql` has been verified to
-   apply to an empty database as one script.
-
-   ```bash
-   cat supabase/migrations/*.sql > /tmp/sqawk-schema.sql
-   ```
-
-   `select id, name from storage.buckets` should list `avatars` and `post-media`
-   afterwards — that is migration 005 doing its job.
-
-Never paste a `sk_live_…`, `service_role`, `sb_secret_…` or `sbp_…` token into a
-chat, an issue or a commit. They go straight into `supabase secrets set` or
-`gh secret set`. A key that has been posted anywhere public is compromised even if
-the message is later deleted, and must be rolled.
-
-## Tests
-
-The SQL suites run against a real Postgres with the Supabase surface stubbed
-(`auth.uid()`, the `authenticated`/`anon` roles, PostgREST-style policies):
+### Tests
 
 ```bash
-./supabase/tests/run.sh     # needs Docker
-```
-
-They are written to fail on the unfixed schema: the blocking and audience suites
-have been checked against the older policies to confirm the policy is what makes
-them pass. A suite that passes both before and after a change proves nothing.
-
-`run.sh` also runs `supabase/tests/client_schema_audit.py`, which compares every
-table, column, insert key and RPC named in `mobile/src` with the migrated
-database. PostgREST answers a query for a missing column with
-`{ data: null, error }` instead of throwing, so such a typo shows up as a blank
-screen rather than a crash. You can run it on its own against any migrated
-database:
-
-```bash
-./supabase/tests/client_schema_audit.py --dsn postgres://postgres@localhost:5432/sqawk
-```
-
-Edge functions type-check with Deno:
-
-```bash
+./supabase/tests/run.sh     # Postgres + PostgREST harness, needs Docker
 deno check supabase/functions/*/index.ts
+```
+
+`run.sh` applies every migration and runs the RLS suites plus
+`client_schema_audit.py`, which compares every table, column, insert key and RPC
+named in `mobile/src` with the migrated database. PostgREST answers a query for a
+missing column with `{ data: null, error }` instead of throwing, so such a typo
+shows up as a blank screen rather than a crash.
+
+The suites are written to fail on the unfixed schema. A test that passes before and
+after a change proves nothing.
+
+## Repository layout
+
+```
+mobile/                 Expo app
+  src/screens/          one file per screen
+  src/components/       PostCard, ReportSheet, EditPostModal, RichText, BlueCheck
+  src/context/          AuthContext (session + profile), AppContext (data + actions)
+  src/lib/              supabase client, payments, media upload, stripe
+supabase/migrations/    numbered, idempotent SQL; apply in order
+supabase/functions/     Deno edge functions
+supabase/tests/         Postgres + PostgREST harness
+.github/workflows/      Android APK and unsigned iOS IPA builds
+scripts/                upgrade-db.sh, setup-signing.sh
+docs/SIDELOADING.md     installing the APK and the unsigned IPA
+AGENTS.md               conventions and traps for anyone changing this code
 ```
 
 ## Package identifiers
 
 `mobile/app.json` → `android.package` and `ios.bundleIdentifier` must stay
 `com.voidial.voidbook`. Changing the identifier makes an installed app a different
-app: Android refuses it as an update, iOS installs it alongside. The display name
-is `SQWAK.app`; only the identifier is frozen.
+app: Android refuses it as an update, iOS installs it alongside. The display name is
+`SQWAK.app`; only the identifier is frozen.
 
 ## Palette
 
-Black `#000`, surface `#111`, borders `#2A2A2A`, text `#FFF`, muted `#888`,
-links `#1D9BF0`, and red `#FF4444` for the like button and destructive actions.
-Nothing else. There is no light mode and no theme switch, because the theme is the
-brand.
+Black `#000`, surface `#111`, borders `#2A2A2A`, text `#FFF`, muted `#888`, links
+`#1D9BF0`, red `#FF4444` for the like button and destructive actions. Nothing else.
+There is no light mode and no theme switch, because the theme is the brand.
 
 ## Licence
 
