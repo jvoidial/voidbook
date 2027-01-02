@@ -17,3 +17,6 @@ mobile/dist/
 
 # Agent scratch space (browser recordings, memory notes).
 .openhands/
+
+# Supabase CLI link state (created by `supabase link`)
+supabase/.temp/

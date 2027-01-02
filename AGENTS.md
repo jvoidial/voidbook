@@ -448,6 +448,13 @@ session once.
   viewer gets a plain participant token, and a viewer of an `ended` room gets
   `410 stream_ended`. The old code sent `is_owner: true` to everybody, which let
   any viewer mute the host or eject the room.
+- **A room name is not a claim of ownership.** `daily-token` decides `isOwner`
+  from the `live_sessions` row (`start_live_session` writes it from `auth.uid()`),
+  and only a caller who supplies a `title` may create a room. Treating "no row"
+  as "mine" handed any signed-in user an **owner** token for any room name —
+  enough to mute or eject a real host — and created the room on the Daily account
+  as a side effect. Naming a room (`{ room }`) is a join: no row means
+  `404 stream_not_found`, and a viewer never creates a room.
 - `LiveRoomScreen` owns the call object lifecycle: create on mount, `leave()` then
   `destroy()` on unmount. `DailyMediaView` reads tracks from
   `participant.tracks.video.persistentTrack` (the top-level `participant.video`
