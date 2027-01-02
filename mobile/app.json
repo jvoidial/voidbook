@@ -3,13 +3,13 @@
     "name": "SQWAK.app",
     "slug": "sqawk",
     "scheme": "sqawk",
-    "version": "1.4.3",
+    "version": "1.4.4",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#000000",
     "android": {
       "package": "com.voidial.voidbook",
-      "versionCode": 8,
+      "versionCode": 9,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#000000"
@@ -29,7 +29,7 @@
         "NSPhotoLibraryUsageDescription": "SQWAK.app lets you choose a photo to post."
       },
       "newArchEnabled": false,
-      "buildNumber": 8
+      "buildNumber": 9
     },
     "splash": {
       "image": "./assets/splash.png",

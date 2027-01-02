@@ -515,6 +515,23 @@ remove. RLS alone could never do this: the profile policies only allow `UPDATE`.
   opens Search pre-filled — `navigate('MainTabs', { screen: 'Search', params: {
   q } })`, because Search lives in the tab navigator.
 
+## Nothing may blank the screen
+
+A render-time throw unmounts the tree, which in a release build is a black screen
+with no way out and no message. Two boundaries prevent that:
+
+- `components/ErrorBoundary.js` `ErrorBoundary` sits **above** the providers in
+  `App.js`, so even a crash inside `AuthProvider` is caught.
+- `withScreenBoundary(Screen, 'Name')` wraps every route in `Navigator.js`, so a
+  broken screen shows "This screen could not load" with Back and Try again while
+  the tab bar keeps working. Wrap new screens there too — `component={X}` in the
+  navigator must be `component={SafeX}`.
+
+Blank is also reached without any crash: a list with no `ListEmptyComponent`
+renders as empty space, and `x.name[0]` on a profile whose name is null throws.
+So every list keeps its empty state, and first-letter avatars are written
+`String(x.name || '?')[0].toUpperCase()`.
+
 ## Client conventions
 
 - **`useAuth().user` is the Supabase auth user** (id, email, metadata only). It
