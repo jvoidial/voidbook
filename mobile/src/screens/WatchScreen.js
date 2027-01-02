@@ -5,7 +5,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
-import { supabase } from '../lib/supabase';
 import { theme as T } from '../theme';
 
 const ago = (ts) => {
@@ -17,25 +16,25 @@ const ago = (ts) => {
 
 export default function WatchScreen() {
   const nav = useNavigation();
-  const { state, ready } = useApp();
+  const { state, ready, refresh: reload } = useApp();
   const { user } = useAuth();
   const [refreshing, setRefreshing] = useState(false);
 
   const live = state.live || [];
 
-  // The list is kept current by the Realtime subscription in AppContext; this is
-  // only for a manual refresh.
+  // The list is kept current by the Realtime subscription in AppContext; this
+  // re-runs the load for the case where a session ended while the app was
+  // backgrounded.
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      const { error } = await supabase.from('live_sessions').select('id').limit(1);
-      if (error) throw error;
+      await reload();
     } catch (e) {
-      Alert.alert('Could not refresh', e.message);
+      Alert.alert('Could not refresh', e?.message || 'Please try again.');
     } finally {
       setRefreshing(false);
     }
-  }, []);
+  }, [reload]);
 
   const open = (item) => {
     nav.navigate('LiveRoom', { room: item.room, title: item.title, mode: item.mode, isHost: false });

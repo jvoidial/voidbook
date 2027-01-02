@@ -62,17 +62,22 @@ export default function UserProfileScreen({ route, navigation }) {
           <Ionicons name="chevron-back" size={26} color={T.text} />
         </TouchableOpacity>
         <Text style={S.title}>{u.name}</Text>
-        <TouchableOpacity onPress={() => Alert.alert('Options', '', [
-          { text:'Report', style:'destructive', onPress:() => setReporting(true) },
-          ...(isSelf ? [] : [{
-            text: isBlocked ? `Unblock @${u.handle}` : `Block @${u.handle}`,
-            style: isBlocked ? 'default' : 'destructive',
-            onPress: isBlocked ? block : confirmBlock,
-          }]),
-          { text:'Cancel', style:'cancel' }
-        ])}>
-          <Ionicons name="ellipsis-horizontal" size={22} color={T.text} />
-        </TouchableOpacity>
+        {/* No menu on your own profile: reporting yourself is rejected by
+            `report_content()` and blocking yourself is meaningless, so the
+            only two entries could not do anything. */}
+        {isSelf ? <View style={{ width: 22 }} /> : (
+          <TouchableOpacity onPress={() => Alert.alert('Options', '', [
+            { text: 'Report', style: 'destructive', onPress: () => setReporting(true) },
+            {
+              text: isBlocked ? `Unblock @${u.handle}` : `Block @${u.handle}`,
+              style: isBlocked ? 'default' : 'destructive',
+              onPress: isBlocked ? block : confirmBlock,
+            },
+            { text: 'Cancel', style: 'cancel' },
+          ])}>
+            <Ionicons name="ellipsis-horizontal" size={22} color={T.text} />
+          </TouchableOpacity>
+        )}
       </View>
 
       <FlatList

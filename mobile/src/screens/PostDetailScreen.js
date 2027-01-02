@@ -1,16 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, FlatList, StyleSheet, TextInput, TouchableOpacity, Alert, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, FlatList, StyleSheet, TextInput, TouchableOpacity, Alert, ActivityIndicator, KeyboardAvoidingView, Platform, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useApp } from '../context/AppContext';
 import ReportSheet from '../components/ReportSheet';
+import EditPostModal from '../components/EditPostModal';
+import RichText from '../components/RichText';
 import { theme as T } from '../theme';
 
 export default function PostDetailScreen({ route, navigation }) {
   const { postId } = route.params;
-  const { state, ready, addComment, likePost, sharePost, deletePost, toggleBookmark, ingestComment } = useApp();
+  const { state, ready, addComment, likePost, sharePost, deletePost, deleteComment, toggleBookmark, ingestComment } = useApp();
   const { user: me, profile: myProfile } = useAuth();
   const myName = myProfile?.name || 'You';
   // like/share/save reject on failure; catch so a failed write surfaces instead
@@ -19,6 +21,7 @@ export default function PostDetailScreen({ route, navigation }) {
     Alert.alert(title, e?.message || 'Please check your connection.'));
   const [text, setText] = useState('');
   const [reporting, setReporting] = useState(false);
+  const [editing, setEditing] = useState(false);
   const post = (state.posts || []).find(p => p.id === postId);
   const usersById = Object.fromEntries((state.users || []).map(u => [u.id, u]));
 
@@ -56,10 +59,8 @@ export default function PostDetailScreen({ route, navigation }) {
     || (post.userId === me?.id ? { name: myName, handle: '' } : { name: 'Unknown', handle: '@unknown' });
   const bookmarked = (state.bookmarks || []).includes(post.id);
   const liked = (state.myLikes || []).includes(post.id);
-  const renderContent = (c) => (c || '').split(/(\s+)/).map((part, i) => {
-    if (part.startsWith('#') || part.startsWith('@')) return <Text key={i} style={{ color: T.link, fontWeight: '600' }}>{part}</Text>;
-    return part;
-  });
+  const echoed = (state.myReposts || []).includes(post.id);
+  const isMine = me?.id === post.userId;
 
   const submit = async () => {
     const body = text.trim();
@@ -78,9 +79,11 @@ export default function PostDetailScreen({ route, navigation }) {
         </TouchableOpacity>
         <Text style={S.title}>Post</Text>
         <TouchableOpacity onPress={() => Alert.alert('Options', '', [
-          ...(me?.id === post.userId ? [{ text:'Delete', style:'destructive',
-            onPress: () => run(async () => { await deletePost(post.id); navigation.goBack(); }, 'Could not delete post') }] : []),
-          { text: 'Report', onPress: () => setReporting(true) },
+          ...(isMine ? [
+            { text: 'Edit', onPress: () => setEditing(true) },
+            { text: 'Delete', style: 'destructive',
+              onPress: () => run(async () => { await deletePost(post.id); navigation.goBack(); }, 'Could not delete post') },
+          ] : [{ text: 'Report', style: 'destructive', onPress: () => setReporting(true) }]),
           { text: 'Cancel', style: 'cancel' }
         ])}>
           <Ionicons name="ellipsis-horizontal" size={22} color={T.text} />
@@ -93,14 +96,21 @@ export default function PostDetailScreen({ route, navigation }) {
         ListHeaderComponent={
           <View style={S.postBlock}>
             <View style={S.headRow}>
-              <View style={S.av}><Text style={S.avT}>{author.name[0]}</Text></View>
+              <View style={S.av}>
+                {author.avatar_url
+                  ? <Image source={{ uri: author.avatar_url }} style={S.avImg} />
+                  : <Text style={S.avT}>{author.name[0]}</Text>}
+              </View>
               <View>
                 <Text style={S.nm}>{author.name}</Text>
                 <Text style={S.hd}>{author.handle}</Text>
               </View>
             </View>
-            <Text style={S.bigContent}>{renderContent(post.content)}</Text>
-            <Text style={S.time}>{new Date(post.created_at || post.ts).toLocaleString()}</Text>
+            <RichText style={S.bigContent} linkStyle={S.link}>{post.content}</RichText>
+            <Text style={S.time}>
+              {new Date(post.created_at || post.ts).toLocaleString()}
+              {post.edited_at ? ' · edited' : ''}
+            </Text>
 
             <View style={S.statsRow}>
               <Text style={S.stat}><Text style={{ color: T.text, fontWeight: '700' }}>{post.likes}</Text> Likes</Text>
@@ -112,8 +122,9 @@ export default function PostDetailScreen({ route, navigation }) {
               <TouchableOpacity style={S.barBtn} onPress={() => run(() => likePost(post.id), 'Could not like')}>
                 <Ionicons name={liked ? 'heart' : 'heart-outline'} size={20} color={liked ? T.danger : T.subText} /><Text style={[S.barBtnT, liked && { color: T.danger }]}>Like</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={S.barBtn} onPress={() => run(() => sharePost(post.id), 'Could not share')}>
-                <Ionicons name="repeat-outline" size={20} color={T.subText} /><Text style={S.barBtnT}>Echo</Text>
+              <TouchableOpacity style={S.barBtn} onPress={() => run(() => sharePost(post.id), 'Could not echo')}>
+                <Ionicons name="repeat-outline" size={20} color={echoed ? T.link : T.subText} />
+                <Text style={[S.barBtnT, echoed && { color: T.link }]}>{echoed ? 'Echoed' : 'Echo'}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={S.barBtn} onPress={() => run(() => toggleBookmark(post.id), 'Could not save')}>
                 <Ionicons name={bookmarked ? 'bookmark' : 'bookmark-outline'} size={20} color={bookmarked ? T.accent : T.subText} />
@@ -130,12 +141,30 @@ export default function PostDetailScreen({ route, navigation }) {
         renderItem={({ item }) => {
           const u = usersById[item.userId]
             || (item.userId === me?.id ? { name: myName, handle: '' } : { name: 'Unknown', handle: '@unknown' });
+          const mine = item.userId === me?.id;
           return (
             <View style={S.commentRow}>
-              <View style={S.cAv}><Text style={S.cAvT}>{u.name[0]}</Text></View>
+              <View style={S.cAv}>
+                {u.avatar_url
+                  ? <Image source={{ uri: u.avatar_url }} style={S.cAvImg} />
+                  : <Text style={S.cAvT}>{u.name[0]}</Text>}
+              </View>
               <View style={{ flex: 1 }}>
                 <Text style={S.cName}>{u.name} <Text style={S.cHandle}>{u.handle}</Text></Text>
-                <Text style={S.cText}>{item.text}</Text>
+                <RichText style={S.cText} linkStyle={S.link}>{item.text}</RichText>
+                {mine && (
+                  <TouchableOpacity
+                    hitSlop={8}
+                    style={{ marginTop: 6 }}
+                    onPress={() => Alert.alert('Delete reply?', 'This cannot be undone.', [
+                      { text: 'Cancel', style: 'cancel' },
+                      { text: 'Delete', style: 'destructive',
+                        onPress: () => run(() => deleteComment(post.id, item.id), 'Could not delete reply') },
+                    ])}
+                  >
+                    <Text style={S.cDel}>Delete</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             </View>
           );
@@ -157,6 +186,7 @@ export default function PostDetailScreen({ route, navigation }) {
       targetKind="post"
       targetId={post.id}
     />
+    <EditPostModal post={post} visible={editing} onClose={() => setEditing(false)} />
     </SafeAreaView>
     </KeyboardAvoidingView>
   );
@@ -169,7 +199,9 @@ const S = StyleSheet.create({
   postBlock: { padding: 16, borderBottomWidth: 1, borderBottomColor: T.divider },
   headRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
   av: { width: 44, height: 44, borderRadius: 22, backgroundColor: T.surface, borderWidth: 1.5, borderColor: T.accent, marginRight: 12, alignItems: 'center', justifyContent: 'center' },
+  avImg: { width: '100%', height: '100%', borderRadius: 22 },
   avT: { color: T.accent, fontWeight: '900', fontSize: 18 },
+  link: { color: T.link, fontWeight: '600' },
   nm: { color: T.text, fontWeight: '700', fontSize: 15 },
   hd: { color: T.subText, fontSize: 13 },
   bigContent: { color: T.text, fontSize: 18, lineHeight: 26 },
@@ -182,7 +214,9 @@ const S = StyleSheet.create({
   sectionLabel: { color: T.muted, fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, marginTop: 20 },
   commentRow: { flexDirection: 'row', padding: 16, borderBottomWidth: 1, borderBottomColor: T.divider, gap: 10 },
   cAv: { width: 34, height: 34, borderRadius: 17, backgroundColor: T.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: T.border },
+  cAvImg: { width: '100%', height: '100%', borderRadius: 17 },
   cAvT: { color: T.accent, fontWeight: '900', fontSize: 13 },
+  cDel: { color: T.muted, fontSize: 12, fontWeight: '600' },
   cName: { color: T.text, fontWeight: '700', fontSize: 14 },
   cHandle: { color: T.muted, fontWeight: '400', fontSize: 12 },
   cText: { color: T.text, fontSize: 14, marginTop: 4, lineHeight: 20 },

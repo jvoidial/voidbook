@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
@@ -42,9 +42,16 @@ export default function NotificationsScreen() {
           return (
             <TouchableOpacity style={[S.row, !item.read && S.unread]}
               onPress={() => { markNotificationRead(item.id); open(item); }}>
-              <View style={[S.iconCircle, item.type === 'like' && { backgroundColor: T.dangerDim }]}>
-                <Ionicons name={icons[item.type] || 'notifications'}
-                  size={18} color={item.type === 'like' ? T.danger : T.link} />
+              <View style={S.avatarWrap}>
+                <View style={S.avatar}>
+                  {u?.avatar_url
+                    ? <Image source={{ uri: u.avatar_url }} style={S.avatarImg} />
+                    : <Text style={S.avatarT}>{(u?.name || '?')[0].toUpperCase()}</Text>}
+                </View>
+                <View style={[S.iconCircle, item.type === 'like' && { backgroundColor: T.dangerDim }]}>
+                  <Ionicons name={icons[item.type] || 'notifications'}
+                    size={11} color={item.type === 'like' ? T.danger : T.link} />
+                </View>
               </View>
               <View style={{ flex:1, marginLeft:12 }}>
                 <Text style={S.nm}>{u?.name || 'Someone'}</Text>
@@ -71,8 +78,13 @@ const S = StyleSheet.create({
   title: { color:T.text, fontSize:20, fontWeight:'800' },
   row: { flexDirection:'row', padding:16, borderBottomWidth:1, borderBottomColor:T.border, alignItems:'center' },
   unread: { backgroundColor: T.surface },
-  iconCircle: { width:38, height:38, borderRadius:19, backgroundColor: T.linkDim,
-                alignItems:'center', justifyContent:'center' },
+  avatarWrap: { width: 40, height: 40 },
+  avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: T.surface, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  avatarImg: { width: '100%', height: '100%' },
+  avatarT: { color: T.text, fontWeight: '800', fontSize: 15 },
+  iconCircle: { position: 'absolute', right: -4, bottom: -4, width: 20, height: 20, borderRadius: 10,
+                backgroundColor: T.linkDim, alignItems: 'center', justifyContent: 'center',
+                borderWidth: 1, borderColor: T.bg },
   nm: { color:T.text, fontWeight:'bold', fontSize:14 },
   hd: { color:T.muted, fontSize:13, marginTop:2 },
   dot: { width:8, height:8, borderRadius:4, backgroundColor:T.link },

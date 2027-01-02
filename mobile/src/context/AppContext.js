@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { supabase, backendConfigured } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 
@@ -123,80 +123,86 @@ export function AppProvider({ children }) {
       : p)
   }));
 
-  useEffect(() => {
+  // A pull-to-refresh has to re-run this, so it lives in a callback rather than
+  // inside the effect. `gen` replaces the effect's `alive` flag: a slow response
+  // from an earlier load must not overwrite a newer one.
+  const gen = useRef(0);
+  const load = useCallback(async () => {
     if (!me) { setState(EMPTY); setReady(true); return; }
-    let alive = true;
-    (async () => {
-      try {
-        const [profiles, posts, follows, bookmarks, convos, notifs, comments, likes, reposts, live, blocks] = await Promise.all([
-          supabase.from('profiles').select('*').limit(500),
-          // Soft-deleted posts are hidden by the `posts_read_public` policy for
-          // other users, but the author's own policy lets them through, so
-          // filter explicitly or your deleted posts linger in your feed.
-          // Embed the author so a post's name never depends on the author being
-          // inside the `profiles` page window; without this, an author outside it
-          // renders as "Unknown". The `!author_id` hint is required: PostgREST
-          // also sees a posts↔profiles path through the likes/bookmarks/reposts
-          // join tables and refuses the embed as ambiguous without it.
-          supabase.from('posts').select('*, author:profiles!author_id(*)').is('deleted_at', null).order('created_at', { ascending: false }).limit(100),
-          supabase.from('follows').select('*'),
-          supabase.from('bookmarks').select('*').eq('user_id', me),
-          supabase.from('conversations').select('*, messages(*)').or(`user_a.eq.${me},user_b.eq.${me}`),
-          supabase.from('notifications').select('*').eq('user_id', me).order('created_at', { ascending: false }).limit(50),
-          supabase.from('comments').select('*').order('created_at', { ascending: true }).limit(1000),
-          supabase.from('likes').select('*'),
-          supabase.from('reposts').select('*'),
-          // Live streams are public, so the Watch tab can show anyone's. The
-          // `!host_id` hint is required for the same reason as the post author
-          // embed: profiles is reachable from live_sessions more than one way
-          // once other tables reference it.
-          supabase.from('live_sessions').select('*, host:profiles!host_id(*)').eq('status', 'live').order('started_at', { ascending: false }).limit(50),
-          // Only this user's own blocks are readable, so the list is exactly the
-          // set of authors whose posts must be hidden locally as well.
-          supabase.from('blocks').select('blocked_id')
-        ]);
-        if (!alive) return;
+    const mine = ++gen.current;
+    try {
+      const [profiles, posts, follows, bookmarks, convos, notifs, comments, likes, reposts, live, blocks] = await Promise.all([
+        supabase.from('profiles').select('*').limit(500),
+        // Soft-deleted posts are hidden by the `posts_read_public` policy for
+        // other users, but the author's own policy lets them through, so
+        // filter explicitly or your deleted posts linger in your feed.
+        // Embed the author so a post's name never depends on the author being
+        // inside the `profiles` page window; without this, an author outside it
+        // renders as "Unknown". The `!author_id` hint is required: PostgREST
+        // also sees a posts↔profiles path through the likes/bookmarks/reposts
+        // join tables and refuses the embed as ambiguous without it.
+        supabase.from('posts').select('*, author:profiles!author_id(*)').is('deleted_at', null).order('created_at', { ascending: false }).limit(100),
+        supabase.from('follows').select('*'),
+        supabase.from('bookmarks').select('*').eq('user_id', me),
+        supabase.from('conversations').select('*, messages(*)').or(`user_a.eq.${me},user_b.eq.${me}`),
+        supabase.from('notifications').select('*').eq('user_id', me).order('created_at', { ascending: false }).limit(50),
+        supabase.from('comments').select('*').order('created_at', { ascending: true }).limit(1000),
+        supabase.from('likes').select('*'),
+        supabase.from('reposts').select('*'),
+        // Live streams are public, so the Watch tab can show anyone's. The
+        // `!host_id` hint is required for the same reason as the post author
+        // embed: profiles is reachable from live_sessions more than one way
+        // once other tables reference it.
+        supabase.from('live_sessions').select('*, host:profiles!host_id(*)').eq('status', 'live').order('started_at', { ascending: false }).limit(50),
+        // Only this user's own blocks are readable, so the list is exactly the
+        // set of authors whose posts must be hidden locally as well.
+        supabase.from('blocks').select('blocked_id')
+      ]);
+      if (mine !== gen.current) return;
 
-        // A rejected query yields `{ data: null, error }` rather than throwing, so
-        // without this the failure is invisible: profiles come back empty (every
-        // author renders as "Unknown") and Messages looks like it simply has no
-        // conversations. Surface the first failure instead of guessing later.
-        const failed = [['profiles', profiles], ['posts', posts], ['follows', follows],
-          ['bookmarks', bookmarks], ['conversations', convos], ['notifications', notifs],
-          ['comments', comments], ['likes', likes], ['reposts', reposts], ['live', live],
-          ['blocks', blocks]]
-          .find(([, r]) => r?.error);
-        if (failed) console.warn(`[sqawk] ${failed[0]} load failed:`, failed[1].error.message);
+      // A rejected query yields `{ data: null, error }` rather than throwing, so
+      // without this the failure is invisible: profiles come back empty (every
+      // author renders as "Unknown") and Messages looks like it simply has no
+      // conversations. Surface the first failure instead of guessing later.
+      const failed = [['profiles', profiles], ['posts', posts], ['follows', follows],
+        ['bookmarks', bookmarks], ['conversations', convos], ['notifications', notifs],
+        ['comments', comments], ['likes', likes], ['reposts', reposts], ['live', live],
+        ['blocks', blocks]]
+        .find(([, r]) => r?.error);
+      if (failed) console.warn(`[sqawk] ${failed[0]} load failed:`, failed[1].error.message);
 
-        const profileRows = profiles.data || [];
-        const { posts: feed, myLikes, myReposts } = normalizePosts(posts.data || [], comments.data || [], likes.data || [], reposts.data || [], me);
+      const profileRows = profiles.data || [];
+      const { posts: feed, myLikes, myReposts } = normalizePosts(posts.data || [], comments.data || [], likes.data || [], reposts.data || [], me);
 
-        setState({
-          ...EMPTY,
-          loadError: null,
-          users: profileRows,
-          profiles: Object.fromEntries(profileRows.map(p => [p.id, p])),
-          posts: feed,
-          follows: follows.data || [],
-          bookmarks: (bookmarks.data || []).map(b => b.post_id),
-          myLikes,
-          myReposts,
-          conversations: (convos.data || []).map(c => mapConversation(c, me)),
-          notifications: (notifs.data || []).map(mapNotification),
-          live: (live.data || []).map(mapLive),
-          blocked: (blocks.data || []).map(b => b.blocked_id)
-        });
-      } catch (e) {
-        // Do not swallow this: an empty feed that is really a failed load is
-        // indistinguishable from "no posts", so surface it to the UI.
-        console.warn('[sqawk] initial load failed:', e?.message || e);
-        if (alive) setState(s => ({ ...s, loadError: e?.message || 'Could not load your feed.' }));
-      } finally {
-        if (alive) setReady(true);
-      }
-    })();
-    return () => { alive = false; };
+      setState({
+        ...EMPTY,
+        loadError: null,
+        users: profileRows,
+        profiles: Object.fromEntries(profileRows.map(p => [p.id, p])),
+        posts: feed,
+        follows: follows.data || [],
+        bookmarks: (bookmarks.data || []).map(b => b.post_id),
+        myLikes,
+        myReposts,
+        conversations: (convos.data || []).map(c => mapConversation(c, me)),
+        notifications: (notifs.data || []).map(mapNotification),
+        live: (live.data || []).map(mapLive),
+        blocked: (blocks.data || []).map(b => b.blocked_id)
+      });
+    } catch (e) {
+      // Do not swallow this: an empty feed that is really a failed load is
+      // indistinguishable from "no posts", so surface it to the UI.
+      console.warn('[sqawk] load failed:', e?.message || e);
+      if (mine === gen.current) setState(s => ({ ...s, loadError: e?.message || 'Could not load your feed.' }));
+    } finally {
+      if (mine === gen.current) setReady(true);
+    }
   }, [me]);
+
+  useEffect(() => {
+    load();
+    return () => { gen.current++; };
+  }, [load]);
 
   useEffect(() => {
     if (!me) return;
@@ -276,12 +282,21 @@ export function AppProvider({ children }) {
 
   const api = {
     state, ready, ingestComment,
+    // Re-runs the initial load; this is what pull-to-refresh calls.
+    refresh: load,
 
-    addPost: async (content, mediaUrl, mediaType) => {
+    addPost: async (content, mediaUrl, mediaType, audience) => {
       // Select the author alongside the row so the new post renders with a name
       // immediately, rather than waiting for a reload to resolve the profile.
+      // `audience` is enforced by RLS (migration 013), not just displayed.
       const { data, error } = await supabase.from('posts')
-        .insert({ content: content || '', author_id: me, media_url: mediaUrl || null, media_type: mediaType || null })
+        .insert({
+          content: content || '',
+          author_id: me,
+          media_url: mediaUrl || null,
+          media_type: mediaType || null,
+          audience: audience || 'public',
+        })
         .select('*, author:profiles!author_id(*)').single();
       if (error) throw error;
       setState(s => s.posts.some(p => p.id === data.id) ? s : {
@@ -381,6 +396,21 @@ export function AppProvider({ children }) {
             ? p.comments.filter(c => c.id !== tempId)
             : p.comments.map(c => c.id === tempId ? mapComment(data) : c) }
         : p) }));
+    },
+
+    // Deleting a reply is its own action: `comments_delete_own` allows it, and
+    // leaving a reply with no way to remove it is the kind of gap that makes a
+    // thread feel unfinished.
+    deleteComment: async (postId, commentId) => {
+      const prev = stateRef.current.posts.find(p => p.id === postId)?.comments || [];
+      setState(s => ({ ...s, posts: s.posts.map(p => p.id === postId
+        ? { ...p, comments: p.comments.filter(c => c.id !== commentId) } : p) }));
+      const { error } = await supabase.from('comments').delete().eq('id', commentId);
+      if (error) {
+        setState(s => ({ ...s, posts: s.posts.map(p => p.id === postId
+          ? { ...p, comments: prev } : p) }));
+        throw error;
+      }
     },
 
     toggleBookmark: async (postId) => {

@@ -20,6 +20,9 @@ export default function SettingsScreen() {
   const [pw2, setPw2] = useState('');
   const [busy, setBusy] = useState(false);
   const [receipts, setReceipts] = useState(null); // null = not loaded, [] = none
+  const [blockedOpen, setBlockedOpen] = useState(false);
+  const { state, unblockUser } = useApp();
+  const blockedUsers = (state.users || []).filter(u => (state.blocked || []).includes(u.id));
 
   const isAdmin = !!profile?.is_admin;
 
@@ -132,7 +135,12 @@ export default function SettingsScreen() {
           <Row icon="person-outline" label="Edit Profile" onPress={() => nav.navigate('Profile')} />
           <Row icon="key-outline" label="Change Password" onPress={() => setPwOpen(true)} />
           <Row icon="lock-closed-outline" label="Privacy & Safety"
-            onPress={() => Alert.alert('Privacy & Safety', 'Posts are public. Your email is never shown to other users. To report or block someone, open their profile and tap the ··· menu.')} />
+            onPress={() => Alert.alert('Privacy & Safety', 'Public posts are visible to everyone signed in; posts you set to Followers only are readable by your followers. Your email is never shown to other users. To report someone, open their profile and tap the ··· menu.')} />
+          {/* Blocking is reversible, which means it needs a place to undo it
+              without hunting for the profile again. */}
+          <Row icon="hand-left-outline" label="Blocked accounts"
+            value={String((state.blocked || []).length)}
+            onPress={() => setBlockedOpen(true)} />
           <Row icon="shield-checkmark-outline" label="Security"
             onPress={() => Alert.alert('Security', 'Your session is stored securely on this device and refreshed automatically.')} />
         </View>
@@ -202,6 +210,40 @@ export default function SettingsScreen() {
         </View>
       </Modal>
 
+      <Modal visible={blockedOpen} transparent animationType="slide" onRequestClose={() => setBlockedOpen(false)}>
+        <View style={S.modalBg}>
+          <View style={S.modal}>
+            <Text style={S.modalTitle}>Blocked account{(state.blocked || []).length === 1 ? '' : 's'}</Text>
+            <Text style={S.modalSub}>Their posts and replies are hidden from you.</Text>
+            {blockedUsers.length === 0 ? (
+              <Text style={S.receiptEmpty}>You have not blocked anyone.</Text>
+            ) : (
+              <ScrollView style={{ maxHeight: 280 }}>
+                {blockedUsers.map(u => (
+                  <View key={u.id} style={S.receipt}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={S.receiptAmt}>{u.name}</Text>
+                      <Text style={S.receiptDate}>@{String(u.handle || '').replace(/^@/, '')}</Text>
+                    </View>
+                    <TouchableOpacity
+                      onPress={() => unblockUser(u.id).catch(e =>
+                        Alert.alert('Could not unblock', e?.message || 'Please try again.'))}
+                    >
+                      <Text style={S.unblock}>Unblock</Text>
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </ScrollView>
+            )}
+            <View style={S.modalActions}>
+              <TouchableOpacity style={S.cancel} onPress={() => setBlockedOpen(false)}>
+                <Text style={S.cancelT}>Done</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       <Modal visible={receipts !== null} transparent animationType="slide" onRequestClose={() => setReceipts(null)}>
         <View style={S.modalBg}>
           <View style={S.modal}>
@@ -260,6 +302,7 @@ const S = StyleSheet.create({
   receipt: { flexDirection:'row', alignItems:'center', paddingVertical:12, borderBottomWidth:1, borderBottomColor:T.border },
   receiptAmt: { color:T.text, fontSize:15, fontWeight:'700' },
   receiptDate: { color:T.muted, fontSize:12, marginTop:2 },
+  unblock: { color: T.link, fontSize: 13, fontWeight: '700' },
   receiptId: { color:T.muted, fontSize:11 },
   modalBg: { flex:1, backgroundColor:'rgba(0,0,0,0.85)', justifyContent:'center', padding:24 },
   modal: { backgroundColor:T.surface, borderRadius:20, padding:24, borderWidth:1, borderColor:T.border },

@@ -28,5 +28,3 @@ export const supabase = createClient(
     },
   },
 );
-
-export const WORKER_URL = process.env.EXPO_PUBLIC_WORKER_URL || '';

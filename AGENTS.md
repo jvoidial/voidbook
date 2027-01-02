@@ -37,13 +37,23 @@ is split, renamed or added. That made the release step re-publish the existing
 `v1.0.1` release and clobber its asset instead of creating a new one — the APK
 looked missing from the Releases tab even though the build succeeded.
 
-Tags are derived from the tags that already exist instead:
+The tag is the app version, read from `mobile/app.json`:
 
 ```bash
-newest=$(git ls-remote --tags --refs origin 'v1.0.*' \
-  | sed 's#.*refs/tags/v1.0\.##' | grep -E '^[0-9]+$' | sort -n | tail -1 || true)
-tag="v1.0.$(( ${newest:-0} + 1 ))"
+version=$(node -p "require('./mobile/app.json').expo.version")
+tag="v$version"
 ```
+
+The previous rule counted `v1.0.*` from the remote and ignored `app.json`, which
+is how the tree came to say 1.1.0 while releases were still numbered `v1.0.x`.
+Two consequences to keep in mind:
+
+- **Bump `expo.version` to ship.** If the tag already exists at a different
+  commit, the workflow fails and says so, rather than overwriting that release's
+  assets. Also bump `android.versionCode` and `ios.buildNumber`: Android refuses
+  to install a build whose versionCode does not increase.
+- A re-run of the same commit finds the tag pointing at `GITHUB_SHA` and reuses
+  it, so the iOS asset attached to that release is not orphaned.
 
 Keep the `if: github.ref == 'refs/heads/main'` guard on the release step: without
 it a `workflow_dispatch` on a feature branch would publish a release.
@@ -57,7 +67,8 @@ building. So the roles are split:
 
 - **Android owns the tag.** It creates the release (about 10 minutes in) and
   uploads the APK.
-- **iOS waits** for a release whose tag points at *this commit*, then attaches the
+- **iOS waits** for a release whose tag points at *this commit* (any
+  `v<major>.<minor>.<patch>` tag, not just `v1.0.*`), then attaches the
   IPA with `softprops/action-gh-release` and the same `tag_name`. It never creates
   a tag. Waiting on the commit — not just "the newest release" — stops a previous
   version's release being matched.
@@ -244,6 +255,32 @@ cd mobile && npx expo export --platform android --output-dir /tmp/expout && rm -
 For a fast check while editing, resolve every import specifier against the
 filesystem (relative -> real file, bare -> `node_modules/<pkg>` exists).
 
+## `posts.audience` is enforced by a restrictive read policy
+
+The column has always held `public | followers | private`, but until migration
+`013` the policy was `audience = 'public' or author_id = auth.uid()`, so choosing
+"followers" made a post visible to nobody but its author. The composer offered a
+control that silently made the post private.
+
+`posts_read_audience` now resolves all three cases, including the follow check.
+`comments_read_all` was `using (true)`, which leaked the reply text on a
+restricted post; `comments_read_post` defers to the post policy instead of copying
+its rules (`exists (select 1 from posts p where p.id = comments.post_id)` runs
+under the caller's RLS). Copying the audience rules into the comment policy would
+drift the moment the post policy changed.
+
+`likes` and `reposts` stay `using (true)` on purpose: a row is a pair of ids, and
+restricting them would make the feed's counter query lose rows silently.
+
+## Client queries are checked against the schema, not against memory
+
+PostgREST returns `{ data: null, error }` for a missing column, so a typo reads as
+"no posts" instead of failing loudly. `supabase/tests/client_schema_audit.py`
+compares every `.from()` / `.select()` column / `.eq('col')` / insert key / `.rpc()`
+in `mobile/src` with the database that `run.sh` just migrated, and exits with the
+number of problems. Run it after any migration or query change; `run.sh` runs it
+for you.
+
 ## Supabase conventions
 
 - **RLS cannot restrict columns.** A policy of `using (auth.uid() = id)` lets a
@@ -370,6 +407,26 @@ the schema. The one thing that does *not* cascade is storage, so the function
 best-effort deletes objects under the user's folder first and swallows any error
 there — an orphaned file is a smaller problem than an account the user cannot
 remove. RLS alone could never do this: the profile policies only allow `UPDATE`.
+
+## Reachable actions, and no invented data
+
+- **Every action needs a destination.** Notifications were loaded and rendered
+  but nothing linked to them, so they were unreachable; a bell in the home header
+  is now the entry point. When adding a screen, check that something navigates to
+  it and that pressing the row does the thing it names.
+- **Report is only offered for other people.** `report_content()` rejects
+  reporting your own post or profile, so a Report row on your own content can only
+  produce an error. It is hidden there, and Delete/Edit take its place.
+- **`editPost` needs a modal, not `Alert.prompt`.** `Alert.prompt` is iOS-only, so
+  the editor is `EditPostModal` and works on both platforms.
+- **Do not render a number that nothing maintains.** `posts.views` was rendered in
+  the action bar but no such column exists, so it always displayed 0, and the
+  profile showed a "Tokens" stat that nothing ever changed. Both are gone. Derive
+  counters from their rows (`likes`, `reposts`, `comments`) or do not show them.
+- **Hashtags and mentions are links.** `RichText` tokenises a post body once and
+  gives `#tag` a Hashtag screen and `@handle` a profile. An unresolved handle
+  opens Search pre-filled — `navigate('MainTabs', { screen: 'Search', params: {
+  q } })`, because Search lives in the tab navigator.
 
 ## Client conventions
 
