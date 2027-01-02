@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
 import { theme as T } from '../../theme';
+import { explainError } from '../../lib/supabase';
 
 export default function SignInScreen({ navigation }) {
   const { signIn, resetPassword } = useAuth();
@@ -18,7 +19,7 @@ export default function SignInScreen({ navigation }) {
   const submit = async () => {
     setBusy(true);
     try { await signIn({ email, password }); }
-    catch (e) { Alert.alert('Sign in failed', e.message); }
+    catch (e) { Alert.alert('Sign in failed', explainError(e)); }
     finally { setBusy(false); }
   };
 
@@ -31,7 +32,7 @@ export default function SignInScreen({ navigation }) {
       setForgot(false);
       Alert.alert('Check your inbox', `If ${target} has an account, a reset link is on its way.`);
     } catch (e) {
-      Alert.alert('Could not send reset link', e.message);
+      Alert.alert('Could not send reset link', explainError(e));
     } finally {
       setSending(false);
     }

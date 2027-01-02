@@ -281,6 +281,28 @@ in `mobile/src` with the database that `run.sh` just migrated, and exits with th
 number of problems. Run it after any migration or query change; `run.sh` runs it
 for you.
 
+## sqawk has its own Supabase project
+
+Two products share one Supabase account and they must not be confused:
+
+| Product | Project |
+| --- | --- |
+| sqawk (this repo) | `blxhcaiowvvqvjacllsx` |
+| VOIDASI GPT / VOIDASI Bot (`jvoidial/void-ai-apk`) | `wtyksmoqeehmbcqwedkc` |
+
+A VOIDASI publishable key is a *valid* key — the project answers `/auth/v1/health`
+with 200 — so a build pointed at VOIDASI's project succeeds, publishes, and shows
+an empty timeline because there is no `posts` table there. That is why the build
+guard checks two things and not one:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}' "$URL/auth/v1/health" -H "apikey: $KEY"          # want 200
+curl -s -o /dev/null -w '%{http_code}' "$URL/rest/v1/posts?select=id&limit=1" -H "apikey: $KEY"  # want 200
+```
+
+Both were verified against the real projects: sqawk's baked key gives 401, VOIDASI's
+valid pair gives 404 on `posts`. Either way the build stops instead of shipping.
+
 ## Supabase conventions
 
 - **RLS cannot restrict columns.** A policy of `using (auth.uid() = id)` lets a

@@ -167,6 +167,13 @@ health="$(curl -s -o /dev/null -w '%{http_code}' "$SUPABASE_URL/auth/v1/health" 
 [ "$health" = "200" ] || die "$SUPABASE_URL rejected that key (HTTP $health). Use the URL and the publishable key of the same project (Dashboard -> Project Settings -> API)."
 say "Supabase answered: the URL and the key belong to the same project."
 
+# Valid credentials for the wrong product are the other half of this failure: the
+# VOIDASI project holds its own tables, so a sqawk build pointed at it installs
+# and shows nothing. Require the table sqawk cannot run without.
+schema="$(curl -s -o /dev/null -w '%{http_code}' "$SUPABASE_URL/rest/v1/posts?select=id&limit=1" \
+  -H "apikey: $SUPABASE_ANON_KEY")"
+[ "$schema" = "200" ] || die "$SUPABASE_URL has no readable 'posts' table (HTTP $schema). Wrong project, or the migrations were never applied. Run this script again after step 4 if you are setting it up for the first time."
+
 # ── 3. Store the Edge Function secrets ─────────────────────────────
 say "Setting Supabase Edge Function secrets…"
 {

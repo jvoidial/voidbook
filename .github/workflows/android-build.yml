@@ -50,6 +50,19 @@ jobs:
             exit 1
           fi
 
+          # A URL/key pair can be valid and still point at a different product's
+          # project: VOIDASI's project accepts its own key and has no `posts`
+          # table, so the build would succeed and the app would show an empty
+          # timeline. Require the table this app cannot run without.
+          schema=$(curl -s -o /dev/null -w '%{http_code}' \
+            "$EXPO_PUBLIC_SUPABASE_URL/rest/v1/posts?select=id&limit=1" \
+            -H "apikey: $EXPO_PUBLIC_SUPABASE_ANON_KEY")
+          if [ "$schema" = "404" ] || [ "$schema" = "400" ]; then
+            echo "::error::$EXPO_PUBLIC_SUPABASE_URL has no 'posts' table (HTTP $schema)."
+            echo "This is the wrong project, or the migrations have not been applied to it."
+            exit 1
+          fi
+
       - uses: actions/setup-node@v4
         with:
           node-version: '20'

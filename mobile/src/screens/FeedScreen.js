@@ -92,6 +92,9 @@ export default function FeedScreen() {
           <Ionicons name="cloud-offline-outline" size={40} color={T.muted} />
           <Text style={S.emptyT}>Could not load your feed</Text>
           <Text style={S.emptySub}>{state.loadError}</Text>
+          <TouchableOpacity style={S.retry} onPress={onRefresh} disabled={refreshing}>
+            <Text style={S.retryT}>{refreshing ? 'Retrying…' : 'Try again'}</Text>
+          </TouchableOpacity>
         </View>
       ) : (
         <FlatList
@@ -211,5 +214,7 @@ const S = StyleSheet.create({
   mediaBtnT: { color: T.link, fontSize: 15, fontWeight: '600' },
   empty: { padding: 60, alignItems: 'center', gap: 8 },
   emptyT: { color: T.text, fontSize: 16, fontWeight: '700' },
-  emptySub: { color: T.muted, fontSize: 13 }
+  emptySub: { color: T.muted, fontSize: 13, textAlign: 'center' },
+  retry: { marginTop: 8, borderWidth: 1, borderColor: T.divider, borderRadius: 20, paddingHorizontal: 18, paddingVertical: 8 },
+  retryT: { color: T.text, fontSize: 13, fontWeight: '600' }
 });

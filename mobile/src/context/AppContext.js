@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { supabase, backendConfigured } from '../lib/supabase';
+import { supabase, backendConfigured, explainError } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 
 const Ctx = createContext(null);
@@ -169,14 +169,17 @@ export function AppProvider({ children }) {
         ['comments', comments], ['likes', likes], ['reposts', reposts], ['live', live],
         ['blocks', blocks]]
         .find(([, r]) => r?.error);
-      if (failed) console.warn(`[sqawk] ${failed[0]} load failed:`, failed[1].error.message);
+      // This used to be a console.warn, so a rejected key rendered as "No posts
+      // yet" for every user and there was nothing on screen to say why.
+      const failure = failed ? explainError(failed[1].error, failed[0]) : null;
+      if (failure) console.warn(`[sqawk] ${failed[0]} load failed:`, failed[1].error.message);
 
       const profileRows = profiles.data || [];
       const { posts: feed, myLikes, myReposts } = normalizePosts(posts.data || [], comments.data || [], likes.data || [], reposts.data || [], me);
 
       setState({
         ...EMPTY,
-        loadError: null,
+        loadError: failure,
         users: profileRows,
         profiles: Object.fromEntries(profileRows.map(p => [p.id, p])),
         posts: feed,
@@ -193,7 +196,7 @@ export function AppProvider({ children }) {
       // Do not swallow this: an empty feed that is really a failed load is
       // indistinguishable from "no posts", so surface it to the UI.
       console.warn('[sqawk] load failed:', e?.message || e);
-      if (mine === gen.current) setState(s => ({ ...s, loadError: e?.message || 'Could not load your feed.' }));
+      if (mine === gen.current) setState(s => ({ ...s, loadError: explainError(e) }));
     } finally {
       if (mine === gen.current) setReady(true);
     }

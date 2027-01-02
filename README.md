@@ -229,9 +229,22 @@ If you are holding an APK that shows an empty timeline and cannot sign in:
    gh workflow run ios-build.yml --repo jvoidial/voidbook
    ```
 
-5. Apply the migrations to that same project (`supabase db push`) and deploy the
-   edge functions. A build against a database missing `013_post_audience.sql`
-   serves a feed whose audience settings do nothing.
+5. Apply the migrations to that same project and deploy the edge functions. A
+   build against a database missing `013_post_audience.sql` serves a feed whose
+   audience settings do nothing.
+
+   Without a CLI login you can apply the entire schema in one paste — the
+   migrations are ordered numbers and idempotent, and the concatenation has been
+   verified to apply to an empty database as a single script:
+
+   ```bash
+   cat supabase/migrations/*.sql > /tmp/sqawk-schema.sql
+   ```
+
+   Open the project's SQL editor, paste that file, run it once. Then deploy the
+   functions with `supabase functions deploy <name>` (or the dashboard's function
+   editor). `select id, name from storage.buckets` should list `avatars` and
+   `post-media` afterwards — that is migration 005 doing its job.
 
 Never paste a `sk_live_…`, `service_role`, `sb_secret_…` or `sbp_…` token into a
 chat, an issue or a commit. They go straight into `supabase secrets set` or
